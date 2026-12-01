@@ -3559,6 +3559,15 @@ function ngoaiKiemGroupTotalHTML(list, isRisk) {
   `;
 }
 
+// Ghi chú ký hiệu theo Phụ lục TT32: dấu * / + mang nghĩa khác nhau tùy chức danh
+function pvhnNote(it) {
+  const y = it.yeu_cau_trinh_do, cd = it.chuc_danh || '';
+  if (cd === 'Điều dưỡng đa khoa' && y) return y === '+' ? 'Yêu cầu: kỹ thuật cấp cứu/sơ cứu cơ bản' : 'Yêu cầu: có chuyên khoa/đào tạo bổ sung';
+  if (cd === 'Hộ sinh' && y === '*') return 'Chỉ hộ sinh trình độ đại học';
+  if (cd === 'Tâm lý lâm sàng' && y === '*') return 'Chỉ tâm lý lâm sàng chuyên khoa';
+  if (cd.startsWith('Bác sĩ chuyên khoa Phụ sản') && /\(\*\)/.test(it.ten_ky_thuat || '')) return '(*) Chỉ định chuyển tuyến';
+  return '';
+}
 function referencePvhnHTML() {
   if (state.pvhnLoading) return '<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Đang tải danh mục...</div>';
   const canEdit = state.role === 'editor';
@@ -3600,7 +3609,7 @@ function referencePvhnHTML() {
             ${g.items.map((it) => `
               <div class="flex items-start gap-2 text-xs" data-pvhn-id="${it.id}">
                 <span class="font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 whitespace-nowrap">${escapeHtml(it.chuc_danh)}</span>
-                ${it.yeu_cau_trinh_do && (it.chuc_danh === 'Điều dưỡng đa khoa' || it.chuc_danh === 'Hộ sinh') ? `<span class="font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">${it.yeu_cau_trinh_do === '+' ? 'Yêu cầu: kỹ thuật cấp cứu/sơ cứu cơ bản' : 'Yêu cầu: có chuyên khoa/đào tạo bổ sung'}</span>` : ''}
+                ${pvhnNote(it) ? `<span class="font-medium text-amber-700 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 whitespace-nowrap">${pvhnNote(it)}</span>` : ''}
                 ${it.loai_thuc_hien ? `<span class="text-slate-500">${escapeHtml(it.loai_thuc_hien)}</span>` : ''}
                 ${it.chuong ? `<span class="text-slate-300 ml-auto whitespace-nowrap">${escapeHtml(it.chuong)}</span>` : ''}
                 ${canEdit ? `<button data-pvhn-delete="${it.id}" class="text-slate-300 hover:text-red-600 shrink-0">✕</button>` : ''}
