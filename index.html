@@ -3333,18 +3333,18 @@ function referenceDvktTimeHTML() {
   const hasSearch = q.length > 0;
   const total = state.dvktTimeList.length;
   const showAll = !hasSearch && total <= 150; // danh mục nhỏ thì hiện luôn, lớn thì phải tìm
-  const sortStt = (x, y) => (x.stt == null ? 1e9 : x.stt) - (y.stt == null ? 1e9 : y.stt) || x.id - y.id;
+  const sortStt = (x, y) => x.id - y.id; // giữ đúng thứ tự trong file import (theo QĐ, rồi STT)
   const rows = (hasSearch
-    ? state.dvktTimeList.filter((d) => [d.ten_dich_vu, d.ten_quyet_dinh, d.ghi_chu, d.stt].some((f) => String(f == null ? '' : f).toLowerCase().includes(q)))
+    ? state.dvktTimeList.filter((d) => [d.ten_dich_vu, d.ten_quyet_dinh, d.ghi_chu, d.stt, d.ma_lien_ket, d.ten_ky_thuat_pl1].some((f) => String(f == null ? '' : f).toLowerCase().includes(q)))
     : (showAll ? state.dvktTimeList.slice() : [])).sort(sortStt).slice(0, 200);
   const inp = 'border border-slate-200 rounded px-1.5 py-1 text-xs';
 
   return `
     <div class="mb-4">
       <p class="text-sm text-slate-500 mb-3">Danh mục ${total.toLocaleString('vi-VN')} quy trình kỹ thuật (QTKT) — tra cứu <b>thời gian thực hiện tối thiểu/tối đa</b>, ghi chú, quyết định ban hành và link truy cập QTKT.</p>
-      ${canEdit ? '<p class="text-xs text-slate-400 mb-3">Import Excel sẽ <b>thay thế toàn bộ</b> danh mục hiện có. Thứ tự cột cần đúng: STT, Tên QTKT, Thời gian Min, Thời gian Max, Ghi chú, Tên Quyết định ban hành, Link truy cập QTKT.</p>' : ''}
+      ${canEdit ? '<p class="text-xs text-slate-400 mb-3">Import Excel sẽ <b>thay thế toàn bộ</b> danh mục hiện có. Thứ tự cột cần đúng: STT, Tên QTKT, Thời gian Min, Thời gian Max, Ghi chú, Tên Quyết định ban hành, Link truy cập QTKT; các cột thêm (không bắt buộc): Mã liên kết, Tên kỹ thuật theo PL1, Nhân lực, Trang thiết bị, STT trong Chương.</p>' : ''}
       <div class="flex flex-wrap gap-2 items-center">
-        <input id="dvkt-time-search" type="text" placeholder="Nhập tên QTKT, quyết định ban hành hoặc ghi chú để tra cứu..." value="${escapeHtml(state.dvktTimeSearch)}" class="border border-slate-300 rounded-md px-3 py-2 text-sm flex-1 min-w-[280px]" />
+        <input id="dvkt-time-search" type="text" placeholder="Nhập tên QTKT, mã liên kết (VD 18.1), số QĐ hoặc ghi chú để tra cứu..." value="${escapeHtml(state.dvktTimeSearch)}" class="border border-slate-300 rounded-md px-3 py-2 text-sm flex-1 min-w-[280px]" />
         ${canEdit ? `<input type="file" id="dvkt-time-import-file" accept=".xlsx,.xls" class="hidden" /><button id="btn-dvkt-time-import" class="border border-slate-300 text-slate-700 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-50">Import Excel</button>` : ''}
       </div>
     </div>
@@ -3379,7 +3379,10 @@ function referenceDvktTimeHTML() {
             </div>
             ${(d.thoi_gian_min != null || d.thoi_gian_max != null) ? `<span class="text-xs font-medium rounded px-1.5 py-0.5 bg-brand-50 text-brand-700 border border-brand-200 whitespace-nowrap">${d.thoi_gian_min != null && d.thoi_gian_max != null ? `${d.thoi_gian_min}–${d.thoi_gian_max}` : (d.thoi_gian_min != null ? d.thoi_gian_min : d.thoi_gian_max)} phút</span>` : ''}
           </div>
+          ${d.ma_lien_ket ? `<div class="text-xs text-slate-600 mt-1">Mã liên kết TT23: <b>${escapeHtml(d.ma_lien_ket)}</b>${d.ten_ky_thuat_pl1 ? ` <span class="text-slate-400">— ${escapeHtml(d.ten_ky_thuat_pl1).replace(/\n/g, '; ')}</span>` : ''}</div>` : ''}
           ${d.ghi_chu ? `<div class="text-xs text-slate-600 mt-1">📝 ${escapeHtml(d.ghi_chu)}</div>` : ''}
+          ${d.nhan_luc ? `<div class="text-xs text-slate-600 mt-1">👥 Nhân lực: ${escapeHtml(d.nhan_luc)}</div>` : ''}
+          ${d.trang_thiet_bi ? `<div class="text-xs text-slate-600 mt-1">🔧 Trang thiết bị: ${escapeHtml(d.trang_thiet_bi.replace(/^-\s*/, '').replace(/\n-\s*/g, '; '))}</div>` : ''}
           ${(d.ten_quyet_dinh || d.link_url) ? `<div class="text-xs text-slate-500 mt-1">${d.ten_quyet_dinh ? `Quyết định: ${escapeHtml(d.ten_quyet_dinh)}` : ''}${d.ten_quyet_dinh && d.link_url ? ' — ' : ''}${d.link_url ? `<a href="${escapeHtml(d.link_url)}" target="_blank" rel="noopener" class="text-brand-700 hover:underline">${escapeHtml(d.link_text || 'Xem QTKT')}</a>` : ''}</div>` : ''}
           ${canEdit ? `<div class="flex gap-3 mt-1"><button data-dvkttime-edit="${d.id}" class="text-xs text-brand-700 hover:underline">Sửa</button><button data-dvkttime-delete="${d.id}" class="text-xs text-red-600 hover:underline">Xoá</button></div>` : ''}
         </div>`).join('')}
@@ -4335,6 +4338,7 @@ async function handleDvktTimeImport(ev) {
     const range = XLSX.utils.decode_range(ws['!ref']);
     const rows = [];
     // Cột (0-indexed): 0=STT, 1=Tên QTKT, 2=Thời gian Min, 3=Thời gian Max, 4=Ghi chú, 5=Tên Quyết định ban hành, 6=Link truy cập QTKT
+    // Cột thêm (không bắt buộc): 7=Mã liên kết PL1 TT23, 8=Tên kỹ thuật theo PL1, 9=Nhân lực, 10=Trang thiết bị, 11=STT kỹ thuật trong Chương
     for (let r = 1; r <= range.e.r; r++) {
       const get = (c) => ws[XLSX.utils.encode_cell({ r, c })];
       const nameCell = get(1);
@@ -4353,6 +4357,11 @@ async function handleDvktTimeImport(ev) {
         ten_quyet_dinh: String((get(5) && get(5).v) || '').trim(),
         link_text: (linkUrl && linkText === linkUrl) ? 'Xem QTKT' : linkText,
         link_url: linkUrl,
+        ma_lien_ket: String((get(7) && get(7).v) || '').trim() || null,
+        ten_ky_thuat_pl1: String((get(8) && get(8).v) || '').trim() || null,
+        nhan_luc: String((get(9) && get(9).v) || '').trim() || null,
+        trang_thiet_bi: String((get(10) && get(10).v) || '').trim() || null,
+        stt_chuong: String((get(11) && get(11).v) || '').trim() || null,
       });
     }
     if (rows.length === 0) { msgEl.innerHTML = `<div class="bg-red-50 text-red-700 border border-red-200 rounded-md px-3 py-2 text-sm mb-3">Không đọc được dòng nào hợp lệ.</div>`; return; }
