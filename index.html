@@ -3404,7 +3404,64 @@ function kdOverviewHTML() {
   };
   const mixes = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;">${mix(/^OP rev.*- mua đơn$/i, 'Cơ cấu doanh thu ngoại trú theo nhóm hàng (đơn đã mua)')}${mix(/^IP rev.*- mua đơn$/i, 'Cơ cấu doanh thu nội trú theo nhóm hàng (đơn đã mua)')}</div>`;
   return `<div class="text-xs text-slate-500 mb-2">Số liệu tháng ${m}/${y}. So sánh với tháng trước và cùng kỳ năm ${y - 1} (nếu file có sheet năm ${y - 1}).</div>
-    ${dlsCard('Ngoại trú', op)}${dlsCard('Nội trú', ip)}${trend}${mixes}${kdMatrixHTML(y)}`;
+    ${dlsCard('Ngoại trú', op)}${dlsCard('Nội trú', ip)}${trend}${mixes}${kdMatrixSectionHTML(y)}`;
+}
+// ---------- Bảng chỉ số theo tháng: xem dạng biểu đồ (mặc định) hoặc bảng số ----------
+const KD_SUB_NAME = { BHYT: 'Bảo hiểm y tế', DV: 'Dịch vụ', 'DV (trừ vãng lai)': 'Dịch vụ (trừ vãng lai)', 'Tổng (trừ vãng lai)': 'Tổng (trừ vãng lai)', 'Thuốc BHYT': 'Thuốc bảo hiểm y tế', 'Thuốc DV': 'Thuốc dịch vụ', TPCN: 'Thực phẩm chức năng', 'Vật tư - hóa chất': 'Vật tư – hóa chất' };
+function kdMatrixSectionHTML(y) {
+  const d = kdS();
+  d.mxView = d.mxView || 'chart'; d.mxScope = d.mxScope || 'OP';
+  const btn = (attr, val, cur, lb) => `<button ${attr}="${val}" style="padding:5px 12px;font-size:12px;font-weight:600;border:1px solid ${cur === val ? '#009247' : '#cbd5e1'};background:${cur === val ? '#009247' : '#fff'};color:${cur === val ? '#fff' : '#475569'};border-radius:8px;">${lb}</button>`;
+  const bar = `<div class="flex items-center gap-2 flex-wrap mb-3 mt-2">
+      <span class="text-sm font-semibold text-slate-700 mr-1">Chỉ số năm ${y} theo tháng</span>
+      ${btn('data-kd-mxview', 'chart', d.mxView, '📊 Biểu đồ')}${btn('data-kd-mxview', 'table', d.mxView, '🔢 Bảng số')}
+      ${d.mxView === 'chart' ? `<span style="width:12px;"></span>${btn('data-kd-mxscope', 'OP', d.mxScope, 'Ngoại trú')}${btn('data-kd-mxscope', 'IP', d.mxScope, 'Nội trú')}` : ''}
+    </div>`;
+  return bar + (d.mxView === 'table' ? kdMatrixHTML(y) : kdMatrixChartsHTML(y, d.mxScope));
+}
+function kdMatrixChartsHTML(y, scope) {
+  const list = kdIndex().list;
+  const upto = Math.max(...kdMonths(y), 1);
+  const labels = Array.from({ length: upto }, (_, i) => 'T' + (i + 1));
+  const parents = list.filter((it) => !it.chiTieu && new RegExp('^' + scope + '\\b').test(it.nhom) && labels.some((_, i) => kdVal(it.key, y, i + 1) != null));
+  if (!parents.length) return kdEmpty('Chưa có số liệu ' + (scope === 'OP' ? 'ngoại trú' : 'nội trú') + ' năm ' + y + '.');
+  const cards = parents.map((p) => {
+    const kids = list.filter((it) => it.nhom === p.nhom && it.chiTieu && labels.some((_, i) => kdVal(it.key, y, i + 1) != null));
+    const isBill = /bill/i.test(p.nhom);
+    const unit = p.kind === 'pct' ? '%' : p.kind === 'money' ? (isBill ? 'nghìn đồng' : 'triệu đồng') : 'lượt';
+    const conv = (v) => (v == null ? null : p.kind === 'pct' ? +(v * 100).toFixed(1) : p.kind === 'money' ? +(v / (isBill ? 1e3 : 1e6)).toFixed(1) : v);
+    const series = (it) => labels.map((_, i) => conv(kdVal(it.key, y, i + 1)));
+    const pv = series(p);
+    const fmt = (v) => (v == null ? '' : dlsNF.format(v) + (p.kind === 'pct' ? '%' : ''));
+    const subName = (s) => KD_SUB_NAME[s] || s;
+    let cfg;
+    if (p.kind === 'pct') {
+      cfg = { type: 'line', data: { labels, datasets: [
+        { label: 'Tổng chung', data: pv, borderColor: '#009247', backgroundColor: '#009247', borderWidth: 3, tension: 0.25, spanGaps: true, datalabels: { display: true, align: 'top', color: '#007037', font: { size: 10, weight: 'bold' }, formatter: fmt } },
+        ...kids.map((k, i) => ({ label: subName(k.chiTieu), data: series(k), borderColor: DLS_COLORS[(i + 1) % DLS_COLORS.length], backgroundColor: DLS_COLORS[(i + 1) % DLS_COLORS.length], borderWidth: 1.5, borderDash: [4, 3], pointRadius: 2, tension: 0.25, spanGaps: true })),
+      ] }, options: dlsBase({ layout: { padding: { top: 34, right: 18 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }, tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + fmt(c.parsed.y) } } }, scales: { y: { beginAtZero: false, title: { display: true, text: unit } }, x: { title: { display: true, text: 'Tháng' } } } }) };
+    } else {
+      // Các phần con cộng lại đúng bằng tổng (VD: thuốc BHYT + thuốc dịch vụ + TPCN + vật tư) → cột chồng; ngược lại → cột tổng + đường từng nhóm
+      const addKids = kids.filter((k) => !/trừ vãng lai|^Tổng/i.test(k.chiTieu));
+      const additive = addKids.length > 1 && labels.every((_, i) => {
+        const t = kdVal(p.key, y, i + 1); if (t == null) return true;
+        const s = addKids.reduce((a, k) => a + (kdVal(k.key, y, i + 1) || 0), 0);
+        return Math.abs(s - t) <= Math.max(1, Math.abs(t) * 0.01);
+      });
+      if (additive) {
+        const ds = addKids.map((k, i) => ({ label: subName(k.chiTieu), data: series(k), backgroundColor: DLS_COLORS[i % DLS_COLORS.length] }));
+        ds[ds.length - 1].datalabels = { display: true, anchor: 'end', align: 'end', color: '#334155', font: { size: 10, weight: 'bold' }, formatter: (v, c) => fmt(pv[c.dataIndex]) };
+        cfg = { type: 'bar', data: { labels, datasets: ds }, options: dlsBase({ layout: { padding: { top: 34, right: 18 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { x: { stacked: true, title: { display: true, text: 'Tháng' } }, y: { stacked: true, beginAtZero: true, title: { display: true, text: unit } } } }) };
+      } else {
+        cfg = { type: 'bar', data: { labels, datasets: [
+          { type: 'bar', label: 'Tổng', data: pv, backgroundColor: '#86d3a4', order: 2, datalabels: { display: true, anchor: 'end', align: 'end', color: '#334155', font: { size: 10, weight: 'bold' }, formatter: fmt } },
+          ...kids.map((k, i) => ({ type: 'line', label: subName(k.chiTieu), data: series(k), borderColor: DLS_COLORS[(i + 1) % DLS_COLORS.length], backgroundColor: DLS_COLORS[(i + 1) % DLS_COLORS.length], borderWidth: 2, pointRadius: 3, tension: 0.25, spanGaps: true, order: 1 })),
+        ] }, options: dlsBase({ layout: { padding: { top: 34, right: 18 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { x: { title: { display: true, text: 'Tháng' } }, y: { beginAtZero: true, title: { display: true, text: unit } } } }) };
+      }
+    }
+    return dlsCard(kdNiceGroup(p.nhom), dlsChartBox(cfg, 260), 'Đơn vị: ' + unit);
+  }).join('');
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:12px;">${cards}</div>`;
 }
 function kdMatrixHTML(y) {
   const list = kdIndex().list;
@@ -3755,6 +3812,8 @@ function attachKdEvents() {
   document.querySelectorAll('[data-kd-sort]').forEach((b) => { b.onclick = () => { d.bsSort = b.dataset.kdSort; renderTab(); }; });
   const ye = document.getElementById('kd-year'); if (ye) ye.onchange = (e) => { d.year = +e.target.value; d._idx = null; const ms = kdMonths(d.year); d.month = ms.length ? ms[ms.length - 1] : 1; renderTab(); };
   const me = document.getElementById('kd-month'); if (me) me.onchange = (e) => { d.month = +e.target.value; renderTab(); };
+  document.querySelectorAll('[data-kd-mxview]').forEach((b) => { b.onclick = () => { d.mxView = b.dataset.kdMxview; renderTab(); }; });
+  document.querySelectorAll('[data-kd-mxscope]').forEach((b) => { b.onclick = () => { d.mxScope = b.dataset.kdMxscope; renderTab(); }; });
   const pk = document.getElementById('kd-pick'); if (pk) pk.onchange = (e) => { d.pick = e.target.value; renderTab(); };
   const ib = document.getElementById('btn-kd-import'); if (ib) ib.onclick = () => document.getElementById('kd-import-file').click();
   const f = document.getElementById('kd-import-file'); if (f) f.addEventListener('change', handleKdImport);
