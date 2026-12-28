@@ -58,6 +58,38 @@ body,button,input,select,textarea{font-family:var(--msg-font)}
 <script>
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 if (window.Chart && window.ChartDataLabels) { Chart.register(ChartDataLabels); }
+// Biểu đồ theo kì có cả kì hàng quý (Q1..Q4/năm) và kì đột xuất (Thanh tra/Kiểm tra/Kiểm toán/năm):
+// kẻ vạch ngăn + ghi "Kì đột xuất", và cắt đường nối giữa 2 nhóm (không nối Q3/2026 sang Thanh tra/2023)
+function kiGroupBoundary(chart) {
+  const labels = (chart && chart.data && chart.data.labels) || [];
+  const txt = (l) => (Array.isArray(l) ? l.join(' ') : String(l || '')).trim();
+  const isQ = (l) => /^Q[1-4]\s*\/\s*\d{4}$/.test(txt(l));
+  const isDx = (l) => !isQ(l) && /\/\s*\d{4}$/.test(txt(l));
+  if (!labels.length || !labels.some(isQ)) return -1;
+  for (let i = 1; i < labels.length; i++) if (isDx(labels[i]) && isQ(labels[i - 1])) return i;
+  return -1;
+}
+if (window.Chart) {
+  Chart.register({
+    id: 'kiGroupDivider',
+    afterDatasetsDraw(chart) {
+      const b = kiGroupBoundary(chart);
+      const x = chart.scales && chart.scales.x;
+      if (b < 1 || !x || x.axis !== 'x' || chart.config.type === 'doughnut' || chart.config.type === 'pie') return;
+      const xPos = (x.getPixelForTick(b - 1) + x.getPixelForTick(b)) / 2, top = chart.chartArea.top, bottom = chart.chartArea.bottom;
+      const g = chart.ctx; g.save();
+      g.fillStyle = 'rgba(245, 158, 11, 0.06)'; g.fillRect(xPos, top, chart.chartArea.right - xPos, bottom - top);
+      g.strokeStyle = '#94a3b8'; g.setLineDash([5, 4]); g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(xPos, top); g.lineTo(xPos, bottom); g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#92400e'; g.font = 'bold 10px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText('Kì đột xuất →', xPos + 4, top + 2);
+      g.restore();
+    },
+  });
+  Chart.defaults.datasets.line.segment = Object.assign({}, Chart.defaults.datasets.line.segment, {
+    borderColor: (ctx) => (ctx.chart && kiGroupBoundary(ctx.chart) === ctx.p1DataIndex ? 'rgba(0,0,0,0)' : undefined),
+  });
+}
 const QUARTERS = ['Q1', 'Q2', 'Q3', 'Q4'];
 // So sánh 2 giá trị "Kì" để sắp xếp: Q1-Q4 theo đúng thứ tự, các kì tự đặt (thanh tra, kiểm toán đột xuất...) xếp sau, theo alphabet
 function compareKi(a, b) {
@@ -121,14 +153,14 @@ function buildNormalizer(values) {
 
 let state = {
   user: null, role: 'viewer',
-  lines: [], trash: [], periods: [], categories: [], reference: [], codeAliases: [], khoaAliases: [], equipment: [], equipmentSearch: '', equipmentFilterKhoa: 'ALL', equipmentFilterStatus: 'ALL', equipmentFilterDossier: 'ALL', equipExpanded: new Set(), equipAdding: false, equipEditingId: null, dvktList: [], dvktSearch: '', refSubTab: 'chuyen_de', dvktTimeList: [], dvktTimeSearch: '', dvktTimeEditingId: null, ngoaiKiemList: [], ngoaiKiemExpanded: new Set(), ngoaiKiemEditingId: null, ngoaiKiemAdding: false, ngoaiKiemSearch: '', pvhnList: [], pvhnSearch: '', pvhnChucDanh: 'ALL', thuocList: [], thuocLoaded: false, thuocLoading: false, thuocSubTab: 'chong_chi_dinh', dls: null, ks: null, thuocSearch: '', thuocEditingId: null, thuocAdding: false, dvktLoaded: false, dvktLoading: false, dvktTimeLoaded: false, dvktTimeLoading: false, pvhnLoaded: false, pvhnLoading: false,
+  lines: [], trash: [], periods: [], categories: [], reference: [], codeAliases: [], khoaAliases: [], equipment: [], equipmentSearch: '', equipmentFilterKhoa: 'ALL', equipmentFilterStatus: 'ALL', equipmentFilterDossier: 'ALL', equipExpanded: new Set(), equipAdding: false, equipEditingId: null, dvktList: [], dvktSearch: '', refSubTab: 'chuyen_de', dvktTimeList: [], dvktTimeSearch: '', dvktTimeEditingId: null, ngoaiKiemList: [], ngoaiKiemExpanded: new Set(), ngoaiKiemEditingId: null, ngoaiKiemAdding: false, ngoaiKiemSearch: '', pvhnList: [], pvhnSearch: '', pvhnChucDanh: 'ALL', thuocList: [], thuocLoaded: false, thuocLoading: false, thuocSubTab: 'chong_chi_dinh', dls: null, ks: null, kd: null, xth: null, xnSubTab: 'ngoaikiem', thuocSearch: '', thuocEditingId: null, thuocAdding: false, dvktLoaded: false, dvktLoading: false, dvktTimeLoaded: false, dvktTimeLoading: false, pvhnLoaded: false, pvhnLoading: false,
   tab: 'overview',
   dashKiFrom: 'ALL', dashKiTo: 'ALL', paretoScope: 'filtered',
   compareFromA: 'ALL', compareToA: 'ALL', compareFromB: 'ALL', compareToB: 'ALL', compareDimension: 'nhom',
   compareChartRef: null,
   filterKhoa: 'ALL', filterBacSi: 'ALL', filterNhom: 'ALL', filterCause: 'ALL', filterRemediator: 'ALL',
   quarterFilter: 'ALL', detailsSearch: '', detailsPage: 1,
-  heatmapMode: 'department', heatmapAxis: 'quarter', heatmapMetric: 'cost', heatmapCause: 'ALL', heatmapSearch: '',
+  heatmapMode: 'department', heatmapAxis: 'quarter', heatmapMetric: 'cost', heatmapCause: 'ALL', heatmapSearch: '', heatmapKiFrom: 'ALL', heatmapKiTo: 'ALL', kiGroup: 'ALL', kiYear: 'ALL',
   riskQuarterKey: null,
   refSearch: '', refGroup: 'ALL', refSource: 'ALL', refExpanded: new Set(), refAdding: false, refEditingId: null,
   showPwBox: false, pwMsg: null, sidebarOpen: false, showMobileActions: false,
@@ -201,7 +233,7 @@ async function afterLogin(session) {
 }
 async function logout() {
   await sb.auth.signOut();
-  state = { ...state, user: null, role: 'viewer', lines: [], trash: [], periods: [], categories: [], reference: [], codeAliases: [], khoaAliases: [], equipment: [], dvktList: [], dvktTimeList: [], ngoaiKiemList: [], dls: null, ks: null, tab: 'overview' };
+  state = { ...state, user: null, role: 'viewer', lines: [], trash: [], periods: [], categories: [], reference: [], codeAliases: [], khoaAliases: [], equipment: [], dvktList: [], dvktTimeList: [], ngoaiKiemList: [], dls: null, ks: null, kd: null, xth: null, tab: 'overview' };
 }
 async function handleChangePassword() {
   const newPw = document.getElementById('pw-new').value;
@@ -310,22 +342,47 @@ function resolveCode(rawCode) {
 // quarterList() được gọi rất nhiều lần trong 1 lượt vẽ lại trang (mỗi dòng dữ liệu khi lọc theo kì đều gọi tới nó).
 // Nhớ lại (cache) kết quả trong 1 lượt vẽ để tránh tính toán lặp lại nhiều lần trên toàn bộ dữ liệu — nếu không sẽ ngày càng
 // chậm khi dữ liệu tích luỹ nhiều quý (độ phức tạp tăng theo bình phương thay vì tuyến tính). Cache được xoá mỗi lần renderTab() chạy.
-let _quarterListCache = null;
-function invalidateQuarterListCache() { _quarterListCache = null; }
+let _quarterListCache = null, _quarterListAllCache = null;
+function invalidateQuarterListCache() { _quarterListCache = null; _quarterListAllCache = null; }
+// Kì hàng quý = Q1..Q4 (theo dòng thời gian); kì đột xuất = thanh tra, kiểm tra, kiểm toán... (mọi kì không phải Q1-Q4).
+// Chỉ phân nhóm khi hiển thị/tính toán, KHÔNG đổi dữ liệu hay mẫu nhập.
+function isRegularKi(quarter) { return QUARTERS.includes(quarter); }
+// Bộ lọc chung toàn app: nhóm kì (Tất cả / Hàng quý / Đột xuất) + năm
+function globalKiOk(quarter, year) {
+  if (state.kiGroup === 'Q' && !isRegularKi(quarter)) return false;
+  if (state.kiGroup === 'DX' && isRegularKi(quarter)) return false;
+  if (state.kiYear !== 'ALL' && Number(year) !== Number(state.kiYear)) return false;
+  return true;
+}
+const globalKiActive = () => state.kiGroup !== 'ALL' || state.kiYear !== 'ALL';
+// Danh sách kì đã lọc theo bộ lọc chung (dùng cho mọi biểu đồ/bảng). Thứ tự: kì hàng quý trước, kì đột xuất sau.
 function quarterList() {
   if (_quarterListCache) return _quarterListCache;
+  _quarterListCache = quarterListAll().filter((k) => globalKiOk(k.quarter, k.year));
+  return _quarterListCache;
+}
+// Toàn bộ kì (không lọc). Thứ tự: kì hàng quý theo thời gian, rồi kì đột xuất theo thời gian
+function quarterListAll() {
+  if (_quarterListAllCache) return _quarterListAllCache;
   const map = new Map();
   state.periods.forEach((p) => map.set(qKey(p.quarter, p.year), { quarter: p.quarter, year: p.year, revenue: p.revenue || 0 }));
   state.lines.forEach((l) => {
     const k = qKey(l.quarter, l.year);
     if (!map.has(k)) map.set(k, { quarter: l.quarter, year: l.year, revenue: 0 }); // có dữ liệu nhưng chưa nhập doanh thu — vẫn hiển thị, doanh thu tạm để 0
   });
-  _quarterListCache = Array.from(map.values()).map((v) => ({ ...v, key: qKey(v.quarter, v.year) }))
-    .sort((a, b) => a.year - b.year || compareKi(a.quarter, b.quarter));
-  return _quarterListCache;
+  _quarterListAllCache = Array.from(map.values()).map((v) => ({ ...v, key: qKey(v.quarter, v.year) }))
+    .sort((a, b) => (isRegularKi(b.quarter) - isRegularKi(a.quarter)) || a.year - b.year || compareKi(a.quarter, b.quarter));
+  return _quarterListAllCache;
+}
+// Kì mới nhất: ưu tiên kì hàng quý mới nhất (kì đột xuất xếp sau nên không lấy phần tử cuối)
+function latestKi(list) {
+  const reg = list.filter((k) => isRegularKi(k.quarter));
+  const pool = reg.length ? reg : list;
+  return pool[pool.length - 1];
 }
 // Kiểm tra 1 kì (quý+năm) có nằm trong khoảng "Từ kì / Đến kì" đang chọn hay không
 function kiInRange(quarter, year) {
+  if (!globalKiOk(quarter, year)) return false;
   if (state.dashKiFrom === 'ALL' && state.dashKiTo === 'ALL') return true;
   const list = quarterList();
   const idx = list.findIndex((k) => k.quarter === quarter && k.year === year);
@@ -336,6 +393,7 @@ function kiInRange(quarter, year) {
 }
 // Giống kiInRange nhưng nhận trực tiếp mốc từ/đến (dùng để tính 2 giai đoạn so sánh độc lập, không qua bộ lọc toàn cục)
 function kiInRangeExplicit(quarter, year, fromKey, toKey) {
+  if (!globalKiOk(quarter, year)) return false;
   if (fromKey === 'ALL' && toKey === 'ALL') return true;
   const list = quarterList();
   const idx = list.findIndex((k) => k.quarter === quarter && k.year === year);
@@ -422,9 +480,12 @@ function currentAndPreviousPeriod() {
   const all = quarterSummaries();
   if (all.length === 0) return { current: null, previous: null, all, idx: -1 };
   const filtered = filteredQuarterSummaries();
-  const current = filtered.length ? filtered[filtered.length - 1] : all[all.length - 1];
+  const current = latestKi(filtered.length ? filtered : all);
   const idx = all.findIndex((q) => q.key === current.key);
-  const previous = idx > 0 ? all[idx - 1] : null;
+  // Kì liền trước cùng nhóm (hàng quý so với hàng quý, đột xuất so với đột xuất)
+  const sameGroup = all.filter((q) => isRegularKi(q.quarter) === isRegularKi(current.quarter));
+  const gi = sameGroup.findIndex((q) => q.key === current.key);
+  const previous = gi > 0 ? sameGroup[gi - 1] : null;
   return { current, previous, idx, all };
 }
 
@@ -543,20 +604,45 @@ function scopedTotals() {
 // ---------------------------------------------------------------
 // DERIVED DATA — Khoa / Cá nhân heatmap
 // ---------------------------------------------------------------
+// ---------- Lọc Từ kì / Đến kì ở tab Tra cứu theo khoa/cá nhân (nằm trong bộ lọc chung nhóm kì + năm) ----------
+function hmKiList() { return quarterList(); }
+// Danh sách kì đang được chọn (theo nhóm + Từ kì/Đến kì), giữ thứ tự thời gian
+function hmSelectedKi() {
+  const list = hmKiList();
+  let from = state.heatmapKiFrom === 'ALL' ? 0 : list.findIndex((k) => k.key === state.heatmapKiFrom);
+  let to = state.heatmapKiTo === 'ALL' ? list.length - 1 : list.findIndex((k) => k.key === state.heatmapKiTo);
+  if (from < 0) from = 0; if (to < 0) to = list.length - 1;
+  if (from > to) [from, to] = [to, from];
+  return list.slice(from, to + 1);
+}
+function hmKiKeySet() { return new Set(hmSelectedKi().map((k) => k.key)); }
+const hmKiFiltered = () => globalKiActive() || state.heatmapKiFrom !== 'ALL' || state.heatmapKiTo !== 'ALL';
+function hmKiText() {
+  if (!hmKiFiltered()) return '';
+  const sel = hmSelectedKi(); const lab = (k) => `${k.quarter}/${k.year}`;
+  const grp = globalKiText();
+  const range = (state.heatmapKiFrom !== 'ALL' || state.heatmapKiTo !== 'ALL') && sel.length ? (sel.length === 1 ? lab(sel[0]) : `${lab(sel[0])} → ${lab(sel[sel.length - 1])}`) : '';
+  return [grp, range].filter(Boolean).join(' ');
+}
 function heatmapData(mode, axis, metric, cause) {
   const field = mode === 'department' ? 'department' : 'individual';
   const normalize = mode === 'department' ? khoaNormalizer() : bacSiNormalizer();
-  let baseLines = state.lines;
+  const kiSet = hmKiKeySet();
+  let baseLines = state.lines.filter((l) => kiSet.has(qKey(l.quarter, l.year)));
   if (cause && cause !== 'ALL') baseLines = baseLines.filter((l) => (l.cause || '') === cause);
   const rows = baseLines.map((l) => ({ ...l, _entity: normalize(l[field]) })).filter((l) => l._entity);
 
   const entities = Array.from(new Set(rows.map((r) => r._entity)));
+  // Cột kì: nhóm hàng quý trước (theo thời gian), sau đó nhóm đột xuất (thanh tra/kiểm tra/kiểm toán)
+  const selKi = hmSelectedKi();
+  const orderedKi = [...selKi.filter((k) => isRegularKi(k.quarter)), ...selKi.filter((k) => !isRegularKi(k.quarter))];
   const axisKeys = axis === 'quarter'
-    ? quarterSummaries().map((q) => q.key)
+    ? orderedKi.map((k) => k.key)
     : Array.from(new Set(rows.map((r) => r.code).filter(Boolean)));
   const axisLabels = axis === 'quarter'
-    ? quarterSummaries().map((q) => q.label)
+    ? orderedKi.map((k) => `${k.quarter}/${k.year}`)
     : axisKeys.map((c) => c);
+  const axisGroups = axis === 'quarter' ? orderedKi.map((k) => (isRegularKi(k.quarter) ? 'Q' : 'DX')) : null;
 
   const matrix = entities.map((ent) => {
     const rowVals = axisKeys.map((ak) => {
@@ -568,7 +654,7 @@ function heatmapData(mode, axis, metric, cause) {
     return { entity: ent, values: rowVals, total, quarterCount };
   }).sort((a, b) => b.total - a.total);
 
-  return { entities: matrix, axisKeys, axisLabels };
+  return { entities: matrix, axisKeys, axisLabels, axisGroups };
 }
 
 // ---------------------------------------------------------------
@@ -628,7 +714,7 @@ function shiHeaderStats() {
   const codes = new Set();
   state.lines.forEach((l) => { if (l.code) codes.add(l.code); });
   return [
-    { label: 'Kỳ', value: quarterList().length },
+    { label: 'Kỳ', value: quarterListAll().length },
     { label: 'Chuyên đề', value: codes.size },
     { label: 'Hồ sơ xuất toán', value: sumHoSo(state.lines).toLocaleString('vi-VN') },
   ];
@@ -767,7 +853,7 @@ function navItem(id, label, icon) {
 function decorateChartSaveButtons() {
   document.querySelectorAll('#tab-content canvas').forEach((cv) => {
     const box = cv.parentElement;
-    if (!box || box.querySelector(':scope > .chart-save-btn')) return;
+    if (!box || box.querySelector(':scope > .chart-save-btn') || cv.hasAttribute('data-own-download')) return; // biểu đồ đã có nút Tải ảnh riêng
     if (getComputedStyle(box).position === 'static') box.style.position = 'relative';
     const b = document.createElement('button');
     b.type = 'button';
@@ -833,6 +919,43 @@ function saveChartImage(cv) {
   new MutationObserver(() => { if (!pending) { pending = true; requestAnimationFrame(run); } }).observe(document.body, { childList: true, subtree: true });
 })();
 
+// Thanh lọc chung "Phạm vi dữ liệu": nhóm kì + năm — áp dụng cho mọi biểu đồ/bảng của các tab dưới đây
+const KI_SCOPE_TABS = ['overview', 'details', 'heatmap', 'risk', 'compare'];
+function globalKiText() {
+  const g = { Q: 'kì hàng quý', DX: 'kì đột xuất' }[state.kiGroup] || '';
+  const y = state.kiYear !== 'ALL' ? `năm ${state.kiYear}` : '';
+  return [g, y].filter(Boolean).join(' · ');
+}
+function kiScopeBarHTML() {
+  const years = Array.from(new Set(quarterListAll().map((k) => k.year))).sort((a, b) => a - b);
+  const all = quarterListAll();
+  const nQ = all.filter((k) => isRegularKi(k.quarter) && (state.kiYear === 'ALL' || +k.year === +state.kiYear)).length;
+  const nDX = all.filter((k) => !isRegularKi(k.quarter) && (state.kiYear === 'ALL' || +k.year === +state.kiYear)).length;
+  const b = (on) => `px-3 py-1.5 ${on ? 'bg-brand-900 text-white' : 'bg-white text-slate-600 hover:bg-slate-50'}`;
+  return `
+    <div class="bg-white border ${globalKiActive() ? 'border-brand-600 ring-1 ring-brand-600/30' : 'border-slate-200'} rounded-lg p-3 mb-4 flex flex-wrap items-center gap-3 text-xs">
+      <span class="font-semibold text-slate-600 uppercase">Phạm vi dữ liệu</span>
+      <div class="flex rounded-md border border-slate-300 overflow-hidden">
+        <button data-kiscope="group:ALL" class="${b(state.kiGroup === 'ALL')}">Tất cả kì</button>
+        <button data-kiscope="group:Q" class="${b(state.kiGroup === 'Q')}">Kì hàng quý (${nQ})</button>
+        <button data-kiscope="group:DX" class="${b(state.kiGroup === 'DX')}">Kì đột xuất: thanh tra, kiểm tra, kiểm toán (${nDX})</button>
+      </div>
+      <select id="kiscope-year" class="border border-slate-300 rounded-md px-2 py-1.5 bg-white text-sm">
+        <option value="ALL">Năm: Tất cả</option>
+        ${years.map((y) => `<option value="${y}" ${String(state.kiYear) === String(y) ? 'selected' : ''}>Năm ${y}</option>`).join('')}
+      </select>
+      ${globalKiActive() ? `<span class="text-brand-800 bg-emerald-50 border border-emerald-200 rounded px-2 py-1">Đang xem: ${escapeHtml(globalKiText())} — áp dụng cho Tổng quan, Chi tiết, Tra cứu theo khoa/cá nhân, Risk Score, So sánh</span>
+        <button data-kiscope="reset:1" class="text-brand-700 underline">Bỏ lọc</button>` : `<span class="text-slate-400">Khi xem tất cả, các biểu đồ xếp kì hàng quý trước, kì đột xuất sau.</span>`}
+    </div>`;
+}
+function setGlobalKiScope(group, year) {
+  if (group !== undefined) state.kiGroup = group;
+  if (year !== undefined) state.kiYear = year;
+  // Mốc lọc cũ có thể không còn trong phạm vi mới -> trả về mặc định
+  state.dashKiFrom = 'ALL'; state.dashKiTo = 'ALL'; state.heatmapKiFrom = 'ALL'; state.heatmapKiTo = 'ALL';
+  state.quarterFilter = 'ALL'; state.riskQuarterKey = null;
+  renderTab();
+}
 function renderTab() {
   invalidateQuarterListCache();
   const el = document.getElementById('tab-content');
@@ -842,6 +965,7 @@ function renderTab() {
     banner = `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg px-4 py-3 mb-4 text-sm">Chưa có dữ liệu. Import file Excel hoặc thêm dữ liệu ở tab "Kỳ & Danh mục" / "Tra cứu theo kỳ xuất toán".</div>`;
   }
   let content = '';
+  if (KI_SCOPE_TABS.includes(state.tab)) banner += kiScopeBarHTML();
   if (state.tab === 'overview') content = overviewHTML();
   if (state.tab === 'details') content = detailsHTML();
   if (state.tab === 'heatmap') content = heatmapHTML();
@@ -855,8 +979,8 @@ function renderTab() {
     if (state.refSubTab === 'pvhn') ensurePvhnLoaded();
     content = referenceHTML();
   }
-  if (state.tab === 'ngoaikiem') content = ngoaiKiemTabHTML();
-  if (state.tab === 'thuoc') { ensureThuocLoaded(); if (state.thuocSubTab === 'dls' && canSeeDls()) ensureDlsLoaded(); if (state.thuocSubTab === 'ks' && canSeeDls()) ensureKsLoaded(); content = thuocHTML(); }
+  if (state.tab === 'ngoaikiem') { if (state.xnSubTab === 'tieuhao') { ensureXthLoaded(); content = xnSubtabBar() + xthHTML(); } else content = xnSubtabBar() + ngoaiKiemTabHTML(); }
+  if (state.tab === 'thuoc') { ensureThuocLoaded(); if (state.thuocSubTab === 'dls' && canSeeDls()) ensureDlsLoaded(); if (state.thuocSubTab === 'ks' && canSeeDls()) ensureKsLoaded(); if (state.thuocSubTab === 'kd' && canSeeDls()) ensureKdLoaded(); content = thuocHTML(); }
   if (state.tab === 'equipment') content = equipmentHTML();
   if (state.tab === 'guide') content = guideHTML();
   el.innerHTML = banner + content;
@@ -864,8 +988,8 @@ function renderTab() {
   if (state.tab === 'overview') drawAllOverviewCharts();
   if (state.tab === 'equipment') drawEquipmentCharts();
   if (state.tab === 'compare') drawCompareChart();
-  if (state.tab === 'thuoc' && (state.thuocSubTab === 'dls' || state.thuocSubTab === 'ks')) drawDlsCharts();
-  if (state.tab === 'ngoaikiem') drawNgoaiKiemCharts();
+  if (state.tab === 'thuoc' && ['dls', 'ks', 'kd'].includes(state.thuocSubTab)) drawDlsCharts();
+  if (state.tab === 'ngoaikiem' && state.xnSubTab !== 'tieuhao') drawNgoaiKiemCharts();
   if (state.tab === 'heatmap') {
     const sr = state._heatmapSearchResult;
     if (sr && sr.mode !== 'none') drawSearchResultChart(sr); else drawHeatmapTopCharts(state._heatmapTop10 || []);
@@ -971,7 +1095,7 @@ function overviewCatSearchAnalyze(term) {
     r.cost += l.cost || 0;
     r.count += hoSo(l);
   });
-  const series = Array.from(map.values()).sort((a, b) => a.year - b.year || compareKi(a.quarter, b.quarter));
+  const series = Array.from(map.values()).sort((a, b) => (isRegularKi(b.quarter) - isRegularKi(a.quarter)) || a.year - b.year || compareKi(a.quarter, b.quarter));
   return { mode: 'found', codes: matchingCodes, rows, series };
 }
 
@@ -1375,7 +1499,7 @@ function drawAllOverviewCharts() { drawRateChart(); drawCostRevenueChart(); draw
 // DETAILS TAB (editable lines table)
 // ---------------------------------------------------------------
 function visibleDetailRows() {
-  let rows = state.lines;
+  let rows = state.lines.filter((l) => globalKiOk(l.quarter, l.year));
   if (state.quarterFilter !== 'ALL') rows = rows.filter((l) => qKey(l.quarter, l.year) === state.quarterFilter);
   const q = state.detailsSearch.trim().toLowerCase();
   if (q) rows = rows.filter((l) => [l.individual, l.department, l.service, l.error_desc, l.code, l.remediator, l.cause, l.link_code].some((f) => (f || '').toLowerCase().includes(q)));
@@ -1510,7 +1634,8 @@ function computeSearchGroups(mode, rows) {
 function heatmapSearchAnalyze(term) {
   const q = term.trim().toLowerCase();
   if (!q) return null;
-  let rows = scopedLines();
+  const kiSet = hmKiKeySet();
+  let rows = scopedLines().filter((l) => kiSet.has(qKey(l.quarter, l.year)));
   if (state.heatmapCause !== 'ALL') rows = rows.filter((l) => (l.cause || '') === state.heatmapCause);
 
   const matchingCodes = new Set();
@@ -1553,15 +1678,16 @@ function searchResultHTML(result) {
   if (result.mode === 'department') title = `Kết quả cho khoa: ${result.names.join(', ')}`;
   const groupLabel = result.mode === 'category' ? (state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân') : 'Chuyên đề';
   const groups = result.groups || [];
+  state._hmSearchExport = { title, groupLabel, groups };
 
   return `
     <div class="bg-white border border-slate-200 rounded-lg p-4 mb-6">
       <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
         <h3 class="text-sm font-semibold text-slate-700">${escapeHtml(title)} <span class="text-slate-400 font-normal">— theo ${groupLabel}</span></h3>
-        <span class="text-xs text-slate-400">${result.rows.length} dòng · ${state.heatmapMetric === 'cost' ? 'biểu đồ theo chi phí' : 'biểu đồ theo số lượt'}${state.heatmapCause !== 'ALL' ? ' · nguyên nhân: ' + state.heatmapCause : ''}</span>
+        <div class="flex items-center gap-2 flex-wrap"><span class="text-xs text-slate-400">${result.rows.length} dòng · ${state.heatmapMetric === 'cost' ? 'biểu đồ theo chi phí' : 'biểu đồ theo số lượt'}${state.heatmapCause !== 'ALL' ? ' · nguyên nhân: ' + state.heatmapCause : ''}${hmKiFiltered() ? ' · ' + escapeHtml(hmKiText()) : ''}</span>${groups.length ? `<button data-hm-dl="search:png" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải ảnh (PNG)</button><button data-hm-dl="search:xlsx" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải Excel</button>` : ''}</div>
       </div>
       <div class="grid lg:grid-cols-2 gap-4">
-        <div style="height:${Math.max(220, groups.length * 30)}px"><canvas id="search-result-chart"></canvas></div>
+        <div style="height:${Math.max(220, groups.length * 30)}px"><canvas id="search-result-chart" data-own-download></canvas></div>
         <div class="overflow-y-auto" style="max-height:${Math.max(220, groups.length * 30)}px">
           <table class="w-full text-sm">
             <thead class="text-xs text-slate-500 uppercase sticky top-0 bg-white"><tr>
@@ -1590,10 +1716,16 @@ function searchResultHTML(result) {
 function heatmapHTML() {
   const searchResult = heatmapSearchAnalyze(state.heatmapSearch);
   state._heatmapSearchResult = searchResult;
-  const { entities, axisLabels } = heatmapData(state.heatmapMode, state.heatmapAxis, state.heatmapMetric, state.heatmapCause);
+  const { entities, axisLabels, axisGroups } = heatmapData(state.heatmapMode, state.heatmapAxis, state.heatmapMetric, state.heatmapCause);
+  const kiOpts = hmKiList();
+  const btnCls = (on) => `px-3 py-1.5 ${on ? 'bg-brand-900 text-white' : 'bg-white text-slate-600'}`;
+  const nQ = axisGroups ? axisGroups.filter((g) => g === 'Q').length : 0, nDX = axisGroups ? axisGroups.length - nQ : 0;
+  const showGroupRow = nQ > 0 && nDX > 0;
+  const dxStart = (i) => showGroupRow && i === nQ; // cột đầu tiên của nhóm đột xuất -> kẻ vạch ngăn
   const max = Math.max(1, ...entities.flatMap((e) => e.values));
   const top10 = entities.slice(0, 10);
   state._heatmapTop10 = top10;
+  state._heatmapExport = { entities, axisLabels, max, axisGroups };
 
   return `
     <div class="bg-white border border-slate-200 rounded-lg p-3 mb-4 flex flex-wrap items-center gap-3">
@@ -1615,23 +1747,47 @@ function heatmapHTML() {
         <button data-hm="cause:Hệ thống" class="px-3 py-1.5 ${state.heatmapCause === 'Hệ thống' ? 'bg-brand-900 text-white' : 'bg-white text-slate-600'}">Hệ thống</button>
       </div>
       <input id="heatmap-search" type="text" placeholder="Tìm chuyên đề, tên người, hoặc khoa..." value="${escapeHtml(state.heatmapSearch)}" class="border border-slate-300 rounded-md px-3 py-1.5 text-sm flex-1 min-w-[220px]" />
+      <div class="w-full flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
+        <span class="font-semibold text-slate-600">Giai đoạn:</span>
+        <span class="text-slate-500">Từ kì</span>
+        <select id="hm-ki-from" class="border border-slate-300 rounded-md px-2 py-1.5 bg-white">
+          <option value="ALL">— Đầu tiên —</option>
+          ${kiOpts.map((k) => `<option value="${k.key}" ${state.heatmapKiFrom === k.key ? 'selected' : ''}>${escapeHtml(k.quarter + '/' + k.year)}</option>`).join('')}
+        </select>
+        <span class="text-slate-500">đến kì</span>
+        <select id="hm-ki-to" class="border border-slate-300 rounded-md px-2 py-1.5 bg-white">
+          <option value="ALL">— Mới nhất —</option>
+          ${kiOpts.map((k) => `<option value="${k.key}" ${state.heatmapKiTo === k.key ? 'selected' : ''}>${escapeHtml(k.quarter + '/' + k.year)}</option>`).join('')}
+        </select>
+        ${(state.heatmapKiFrom !== 'ALL' || state.heatmapKiTo !== 'ALL') ? `<button data-hm="kireset:1" class="text-brand-700 underline">Bỏ lọc từ–đến kì</button>` : ''}
+      </div>
     </div>
 
     ${searchResult ? searchResultHTML(searchResult) : `
     <div class="bg-white border border-slate-200 rounded-lg p-4 mb-6 overflow-x-auto">
-      <h3 class="text-sm font-semibold text-slate-700 mb-3">Heatmap ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} × ${state.heatmapAxis === 'quarter' ? 'Quý' : 'Chuyên đề'} (${state.heatmapMetric === 'cost' ? 'chi phí' : 'số lượt'}${state.heatmapCause !== 'ALL' ? ' · nguyên nhân: ' + state.heatmapCause : ''})</h3>
+      <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+        <h3 class="text-sm font-semibold text-slate-700">${escapeHtml(hmTitle())}</h3>
+        ${entities.length ? `<div class="flex gap-2"><button data-hm-dl="heatmap:png" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải ảnh (PNG)</button><button data-hm-dl="heatmap:xlsx" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải Excel</button></div>` : ''}
+      </div>
       ${entities.length === 0 ? '<div class="text-sm text-slate-400 py-8 text-center">Chưa có dữ liệu</div>' : `
       <table class="text-xs border-collapse">
-        <thead><tr>
+        <thead>
+        ${showGroupRow ? `<tr>
+          <th class="sticky left-0 bg-white"></th>
+          <th colspan="${nQ}" class="px-2 py-1 text-center text-[11px] font-semibold text-brand-800 bg-emerald-50 border-b border-slate-200">Kì hàng quý</th>
+          <th colspan="${nDX}" class="px-2 py-1 text-center text-[11px] font-semibold text-amber-800 bg-amber-50 border-b border-slate-200" style="border-left:2px solid #94a3b8">Kì đột xuất (thanh tra, kiểm tra, kiểm toán)</th>
+          <th></th>
+        </tr>` : ''}
+        <tr>
           <th class="sticky left-0 bg-white text-left px-2 py-1.5 border-b border-slate-200">${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'}</th>
-          ${axisLabels.map((l) => `<th class="px-2 py-1.5 border-b border-slate-200 text-center">${escapeHtml(l)}</th>`).join('')}
+          ${axisLabels.map((l, i) => `<th class="px-2 py-1.5 border-b border-slate-200 text-center" ${dxStart(i) ? 'style="border-left:2px solid #94a3b8"' : ''}>${escapeHtml(l)}</th>`).join('')}
           <th class="px-2 py-1.5 border-b border-slate-200 text-center font-semibold">Tổng</th>
         </tr></thead>
         <tbody>
           ${entities.map((e) => `
             <tr>
               <td class="sticky left-0 bg-white px-2 py-1.5 border-b border-slate-100 font-medium whitespace-nowrap">${escapeHtml(e.entity)}</td>
-              ${e.values.map((v) => `<td class="px-2 py-1.5 border-b border-slate-100 text-center" style="${heatCellColor(v, max, state.heatmapMetric)}">${v ? (state.heatmapMetric === 'cost' ? fmtVND(v) : v) : '—'}</td>`).join('')}
+              ${e.values.map((v, i) => `<td class="px-2 py-1.5 border-b border-slate-100 text-center" style="${heatCellColor(v, max, state.heatmapMetric)}${dxStart(i) ? ';border-left:2px solid #94a3b8' : ''}">${v ? (state.heatmapMetric === 'cost' ? fmtVND(v) : v) : '—'}</td>`).join('')}
               <td class="px-2 py-1.5 border-b border-slate-100 text-center font-semibold">${state.heatmapMetric === 'cost' ? fmtVND(e.total) : e.total}</td>
             </tr>`).join('')}
         </tbody>
@@ -1640,12 +1796,12 @@ function heatmapHTML() {
 
     <div class="grid md:grid-cols-2 gap-6">
       <div class="bg-white border border-slate-200 rounded-lg p-4">
-        <h3 class="text-sm font-semibold text-slate-700 mb-3">Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — lặp lại nhiều quý nhất</h3>
-        ${top10.length === 0 ? '<div class="text-sm text-slate-400 py-8 text-center">Chưa có dữ liệu</div>' : `<div style="height:${Math.max(180, top10.length * 34)}px"><canvas id="top-repeat-chart"></canvas></div>`}
+        <div class="flex items-center justify-between gap-2 mb-3"><h3 class="text-sm font-semibold text-slate-700">Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — lặp lại nhiều quý nhất</h3>${top10.length ? `<button data-hm-dl="repeat:png" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải ảnh</button>` : ''}</div>
+        ${top10.length === 0 ? '<div class="text-sm text-slate-400 py-8 text-center">Chưa có dữ liệu</div>' : `<div style="height:${Math.max(180, top10.length * 34)}px"><canvas id="top-repeat-chart" data-own-download></canvas></div>`}
       </div>
       <div class="bg-white border border-slate-200 rounded-lg p-4">
-        <h3 class="text-sm font-semibold text-slate-700 mb-3">Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — chi phí cao nhất</h3>
-        ${top10.length === 0 ? '<div class="text-sm text-slate-400 py-8 text-center">Chưa có dữ liệu</div>' : `<div style="height:${Math.max(180, top10.length * 34)}px"><canvas id="top-cost-chart"></canvas></div>`}
+        <div class="flex items-center justify-between gap-2 mb-3"><h3 class="text-sm font-semibold text-slate-700">Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — chi phí cao nhất</h3>${top10.length ? `<button data-hm-dl="cost:png" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50 whitespace-nowrap">⬇ Tải ảnh</button>` : ''}</div>
+        ${top10.length === 0 ? '<div class="text-sm text-slate-400 py-8 text-center">Chưa có dữ liệu</div>' : `<div style="height:${Math.max(180, top10.length * 34)}px"><canvas id="top-cost-chart" data-own-download></canvas></div>`}
       </div>
     </div>
     `}
@@ -1676,6 +1832,156 @@ function drawSearchResultChart(result) {
       onClick: (evt, elements) => { if (elements.length) goToDetailsWithSearch(groups[elements[0].index].key); },
     },
   });
+}
+
+// ---------- Tải về (heatmap / biểu đồ) theo đúng bộ lọc đang chọn ----------
+function hmFilterText() {
+  return `${state.heatmapMetric === 'cost' ? 'chi phí' : 'số lượt'}${state.heatmapCause !== 'ALL' ? ' · nguyên nhân: ' + state.heatmapCause : ''}${hmKiFiltered() ? ' · ' + hmKiText() : ''}`;
+}
+function hmTitle() {
+  return `Heatmap ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} × ${state.heatmapAxis === 'quarter' ? 'Quý' : 'Chuyên đề'} (${hmFilterText()})`;
+}
+function hmFileName(kind, ext) {
+  const slug = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  const parts = [kind, state.heatmapMode === 'department' ? 'Khoa' : 'CaNhan'];
+  if (kind === 'Heatmap') parts.push(state.heatmapAxis === 'quarter' ? 'x_Quy' : 'x_ChuyenDe');
+  parts.push(state.heatmapMetric === 'cost' ? 'ChiPhi' : 'SoLuot');
+  if (state.heatmapCause !== 'ALL') parts.push(slug(state.heatmapCause));
+  if (hmKiFiltered()) parts.push(slug(hmKiText()));
+  parts.push(new Date().toISOString().slice(0, 10));
+  return `${parts.join('_')}.${ext}`;
+}
+function hmSaveUrl(url, name) {
+  const a = document.createElement('a'); a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+// Màu ô heatmap (giống trên màn hình) đã trộn với nền trắng -> mã hex
+function hmCellRgb(value, max, metric) {
+  if (!max || value <= 0) return { bg: [248, 250, 252], fg: [203, 213, 225] };
+  const pct = Math.min(1, value / max);
+  const base = metric === 'cost' ? [234, 88, 12] : [30, 58, 138];
+  const a = 0.10 + pct * 0.6;
+  return { bg: base.map((c) => Math.round(c * a + 255 * (1 - a))), fg: pct > 0.55 ? [255, 255, 255] : [30, 41, 59] };
+}
+const hmHex = (rgb) => rgb.map((c) => c.toString(16).padStart(2, '0')).join('').toUpperCase();
+function hmFont() { return getComputedStyle(document.body).fontFamily || 'sans-serif'; }
+
+function hmDownloadTablePng() {
+  const ex = state._heatmapExport; if (!ex || !ex.entities.length) return;
+  const metric = state.heatmapMetric, fmt = (v) => (v ? (metric === 'cost' ? fmtVND(v) : String(v)) : '—');
+  const head = [state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân', ...ex.axisLabels, 'Tổng'];
+  const body = ex.entities.map((e) => [e.entity, ...e.values.map(fmt), metric === 'cost' ? fmtVND(e.total) : String(e.total)]);
+  const S = 2, F = hmFont(), padX = 10, rowH = 30, titleH = 44;
+  const c = document.createElement('canvas'), g = c.getContext('2d');
+  g.font = `bold 13px ${F}`;
+  const widths = head.map((h, j) => Math.ceil(Math.max(g.measureText(h).width, ...body.map((r) => { g.font = `${j === 0 || j === head.length - 1 ? 'bold ' : ''}13px ${F}`; return g.measureText(r[j]).width; })) + padX * 2));
+  const grp = ex.axisGroups || [], nQ = grp.filter((x) => x === 'Q').length, nDX = grp.length - nQ, band = nQ > 0 && nDX > 0 ? 24 : 0;
+  const W = widths.reduce((a, b) => a + b, 0) + 24, H = titleH + band + rowH * (body.length + 1) + 34;
+  c.width = W * S; c.height = H * S; g.scale(S, S);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#0f172a'; g.font = `bold 16px ${F}`; g.textBaseline = 'middle'; g.fillText(hmTitle(), 12, 22);
+  let y = titleH;
+  if (band) {
+    const x0 = 12 + widths[0], wQ = widths.slice(1, 1 + nQ).reduce((a, b) => a + b, 0), wD = widths.slice(1 + nQ, 1 + nQ + nDX).reduce((a, b) => a + b, 0);
+    [[x0, wQ, '#ecfdf5', '#065f46', 'Kì hàng quý'], [x0 + wQ, wD, '#fffbeb', '#92400e', 'Kì đột xuất (thanh tra, kiểm tra, kiểm toán)']].forEach(([x, w, bg, fg, t]) => {
+      g.fillStyle = bg; g.fillRect(x, y, w, band); g.strokeStyle = '#e2e8f0'; g.strokeRect(x + 0.5, y + 0.5, w - 1, band - 1);
+      g.fillStyle = fg; g.font = `bold 12px ${F}`; g.textAlign = 'center'; g.fillText(g.measureText(t).width > w - 8 ? t.replace(/\s*\(.*\)$/, '') : t, x + w / 2, y + band / 2); g.textAlign = 'left';
+    });
+    y += band;
+  }
+  const drawRow = (cells, isHead, rowIdx) => {
+    let x = 12;
+    cells.forEach((t, j) => {
+      const w = widths[j];
+      let bg = [255, 255, 255], fg = [30, 41, 59];
+      if (!isHead && j > 0 && j < cells.length - 1) { const col = hmCellRgb(ex.entities[rowIdx].values[j - 1], ex.max, metric); bg = col.bg; fg = col.fg; }
+      if (isHead) bg = [241, 245, 249];
+      g.fillStyle = `rgb(${bg.join(',')})`; g.fillRect(x, y, w, rowH);
+      g.strokeStyle = '#e2e8f0'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, w - 1, rowH - 1);
+      g.fillStyle = `rgb(${fg.join(',')})`; g.font = `${isHead || j === 0 || j === cells.length - 1 ? 'bold ' : ''}13px ${F}`;
+      g.textAlign = j === 0 ? 'left' : 'center'; g.fillText(t, j === 0 ? x + padX : x + w / 2, y + rowH / 2);
+      x += w;
+    });
+    g.textAlign = 'left'; y += rowH;
+  };
+  drawRow(head, true);
+  body.forEach((r, i) => drawRow(r, false, i));
+  g.fillStyle = '#94a3b8'; g.font = `11px ${F}`; g.fillText(`SHI MANAGEMENT - MSG DKTK · xuất ngày ${new Date().toLocaleDateString('vi-VN')}`, 12, y + 18);
+  hmSaveUrl(c.toDataURL('image/png'), hmFileName('Heatmap', 'png'));
+}
+
+async function hmDownloadTableXlsx() {
+  const ex = state._heatmapExport; if (!ex || !ex.entities.length) return;
+  if (!window.ExcelJS) { alert('Chưa tải được thư viện xuất Excel (cần Internet). Thử tải lại trang rồi tải lại nhé.'); return; }
+  const metric = state.heatmapMetric;
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Heatmap');
+  const head = [state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân', ...ex.axisLabels, 'Tổng'];
+  ws.addRow([hmTitle()]); ws.getRow(1).font = { bold: true, size: 13 };
+  ws.mergeCells(1, 1, 1, head.length);
+  const grp = ex.axisGroups || [], nQ = grp.filter((x) => x === 'Q').length, nDX = grp.length - nQ;
+  if (nQ > 0 && nDX > 0) {
+    const gr = ws.addRow([]); const rn = gr.number;
+    ws.mergeCells(rn, 2, rn, 1 + nQ); ws.mergeCells(rn, 2 + nQ, rn, 1 + nQ + nDX);
+    const c1 = ws.getCell(rn, 2), c2 = ws.getCell(rn, 2 + nQ);
+    c1.value = 'Kì hàng quý'; c2.value = 'Kì đột xuất (thanh tra, kiểm tra, kiểm toán)';
+    c1.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFECFDF5' } }; c2.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFBEB' } };
+    [c1, c2].forEach((c) => { c.font = { bold: true }; c.alignment = { horizontal: 'center' }; });
+  }
+  const hr = ws.addRow(head);
+  hr.eachCell((cl) => { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF009247' } }; cl.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }; });
+  ex.entities.forEach((e) => {
+    const r = ws.addRow([e.entity, ...e.values.map((v) => v || null), e.total]);
+    e.values.forEach((v, i) => {
+      const cl = r.getCell(i + 2), col = hmCellRgb(v, ex.max, metric);
+      cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF' + hmHex(col.bg) } };
+      cl.font = { color: { argb: 'FF' + hmHex(col.fg) } };
+      cl.alignment = { horizontal: 'center' };
+    });
+    r.getCell(1).font = { bold: true }; r.getCell(head.length).font = { bold: true };
+  });
+  const numFmt = metric === 'cost' ? '#,##0' : '0';
+  for (let j = 2; j <= head.length; j++) { ws.getColumn(j).numFmt = numFmt; ws.getColumn(j).width = metric === 'cost' ? 15 : 10; }
+  ws.getColumn(1).width = Math.min(45, Math.max(14, ...ex.entities.map((e) => String(e.entity).length + 2)));
+  ws.views = [{ state: 'frozen', xSplit: 1, ySplit: hr.number }];
+  ws.addRow([]); ws.addRow([`Đơn vị: ${metric === 'cost' ? 'đồng' : 'số hồ sơ'} · Xuất từ SHI MANAGEMENT ngày ${new Date().toLocaleDateString('vi-VN')}`]).font = { italic: true, color: { argb: 'FF64748B' } };
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  hmSaveUrl(url, hmFileName('Heatmap', 'xlsx')); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+async function hmDownloadSearchXlsx() {
+  const ex = state._hmSearchExport; if (!ex || !ex.groups.length) return;
+  if (!window.ExcelJS) { alert('Chưa tải được thư viện xuất Excel (cần Internet). Thử tải lại trang rồi tải lại nhé.'); return; }
+  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('Kết quả');
+  ws.addRow([ex.title]); ws.getRow(1).font = { bold: true, size: 13 }; ws.mergeCells(1, 1, 1, 4);
+  ws.addRow([`Bộ lọc: ${hmFilterText()}`]).font = { italic: true, color: { argb: 'FF64748B' } };
+  const hr = ws.addRow([ex.groupLabel, 'Số kì xuất hiện', 'Chi phí xuất toán (đồng)', 'Số hồ sơ']);
+  hr.eachCell((cl) => { cl.font = { bold: true, color: { argb: 'FFFFFFFF' } }; cl.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF009247' } }; });
+  const sorted = [...ex.groups].sort((a, b) => (state.heatmapMetric === 'cost' ? b.cost - a.cost : b.count - a.count));
+  sorted.forEach((gr) => ws.addRow([gr.key, gr.quarterCount || 0, gr.cost || 0, gr.count || 0]));
+  const tr = ws.addRow(['Tổng', null, sorted.reduce((s, x) => s + (x.cost || 0), 0), sorted.reduce((s, x) => s + (x.count || 0), 0)]); tr.font = { bold: true };
+  ws.getColumn(1).width = 45; ws.getColumn(2).width = 16; ws.getColumn(3).width = 24; ws.getColumn(3).numFmt = '#,##0'; ws.getColumn(4).width = 12;
+  const buf = await wb.xlsx.writeBuffer();
+  const url = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  hmSaveUrl(url, hmFileName('KetQuaTimKiem', 'xlsx')); setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+// Ảnh biểu đồ: nền trắng + tiêu đề + bộ lọc đang chọn
+function hmDownloadChartPng(chart, title, kind) {
+  if (!chart || !chart.canvas) { alert('Biểu đồ chưa vẽ xong, thử lại sau giây lát.'); return; }
+  // Vẽ lại biểu đồ ở độ phân giải gấp đôi để ảnh tải về rõ nét, xong trả lại như cũ
+  const oldRatio = chart.options.devicePixelRatio;
+  chart.options.devicePixelRatio = Math.max(2, window.devicePixelRatio || 1); chart.resize(); chart.update('none');
+  const src = chart.canvas, F = hmFont(), S = src.width / (src.clientWidth || src.width) || 1, head = 56 * S;
+  const c = document.createElement('canvas'); c.width = src.width + 32 * S; c.height = src.height + head + 16 * S;
+  const g = c.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#0f172a'; g.font = `bold ${15 * S}px ${F}`; g.fillText(title, 16 * S, 24 * S);
+  g.fillStyle = '#64748b'; g.font = `${11 * S}px ${F}`; g.fillText(`Bộ lọc: ${hmFilterText()}`, 16 * S, 44 * S);
+  g.drawImage(src, 16 * S, head);
+  const name = { repeat: 'Top10_LapLai', cost: 'Top10_ChiPhi', search: 'KetQuaTimKiem' }[kind] || 'BieuDo';
+  hmSaveUrl(c.toDataURL('image/png'), hmFileName(name, 'png'));
+  chart.options.devicePixelRatio = oldRatio; chart.resize(); chart.update('none');
 }
 
 function drawHeatmapTopCharts(top10) {
@@ -1720,7 +2026,7 @@ function drawHeatmapTopCharts(top10) {
 function riskHTML() {
   const qs = quarterSummaries();
   if (qs.length === 0) return '<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Chưa có dữ liệu</div>';
-  const qKeyStr = state.riskQuarterKey || qs[qs.length - 1].key;
+  const qKeyStr = (state.riskQuarterKey && qs.some((q) => q.key === state.riskQuarterKey)) ? state.riskQuarterKey : latestKi(qs).key;
   const rows = riskScoreForQuarter(qKeyStr);
   const lightMap = { red: '🔴', yellow: '🟡', green: '🟢' };
   const rowBg = { red: 'bg-red-50', yellow: 'bg-amber-50', green: 'bg-emerald-50' };
@@ -1888,7 +2194,7 @@ function drawCompareChart() {
 // ---------------------------------------------------------------
 // TRA CỨU THUỐC TAB (mục con: Chống chỉ định) — mọi vai trò xem được, chỉ Editor sửa
 // ---------------------------------------------------------------
-function thuocSubtabs() { const a = [{ id: 'chong_chi_dinh', label: 'Chống chỉ định' }]; if (canSeeDls()) { a.push({ id: 'dls', label: 'Báo cáo dược lâm sàng' }); a.push({ id: 'ks', label: 'Quản lý sử dụng kháng sinh' }); } return a; }
+function thuocSubtabs() { const a = [{ id: 'chong_chi_dinh', label: 'Chống chỉ định' }]; if (canSeeDls()) { a.push({ id: 'dls', label: 'Báo cáo dược lâm sàng' }); a.push({ id: 'ks', label: 'Quản lý sử dụng kháng sinh' }); a.push({ id: 'kd', label: 'Phân tích hiệu quả kê đơn' }); } return a; }
 // ---------------------------------------------------------------
 // BÁO CÁO DƯỢC LÂM SÀNG (mục con của tab "Tra cứu Dược")
 // Xem được: editor, khoaduoc_xn (Khoa Dược/XN), bgd (Ban giám đốc). Chỉ editor import.
@@ -2308,7 +2614,7 @@ function dlsHsbaHTML() {
   const list = probs.filter((x) => x.p.length).sort((a, b) => String(b.r.ngay).localeCompare(String(a.r.ngay)));
   const listCard = dlsCard('📌 HSBA có tiêu chí không đạt / sai sót (' + list.length + ')', list.length ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr><th style="${th}text-align:left;">Mã HSBA</th><th style="${th}text-align:left;">Khoa</th><th style="${th}text-align:left;">Ngày</th><th style="${th}text-align:left;">Vấn đề</th></tr></thead><tbody>${list.slice(0, 150).map(({ r, p }) => `<tr style="border-bottom:1px solid #f1f5f9;vertical-align:top;"><td style="padding:4px 6px;font-family:monospace;white-space:nowrap;">${escapeHtml(r.ma_hsba || '')}</td><td style="padding:4px 6px;">${escapeHtml(r.khoa || '')}</td><td style="padding:4px 6px;white-space:nowrap;">${escapeHtml(String(r.ngay || '').split('-').reverse().join('/'))}</td><td style="padding:4px 6px;">${p.map((x) => escapeHtml(x.label)).join('<br>')}</td></tr>`).join('')}</tbody></table></div>${list.length > 150 ? '<div class="text-xs text-slate-400 mt-2">Chỉ hiện 150 HSBA mới nhất.</div>' : ''}` : '<div class="text-sm text-emerald-700">Không có HSBA nào có vấn đề.</div>', 'Không lưu họ tên người bệnh — tra cứu lại bệnh án bằng mã HSBA.');
 
-  return filter + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div>
+  return filter + `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div>
     <div class="grid md:grid-cols-2 gap-4">${dlsCard('Tiêu chí không đạt nhiều nhất', critChart || '<div class="text-sm text-emerald-700">Không có tiêu chí nào không đạt.</div>')}${trend || pairCard}</div>
     ${trend ? pairCard : ''}${dlsCard('Tiêu chí × Khoa', critTable)}${listCard}`;
 }
@@ -2651,7 +2957,7 @@ function ksChuyenDoiHTML() {
   const kt = ksTable(['Khoa', 'HSBA tiêm', 'Đủ ĐK', 'Đã chuyển', 'Tỉ lệ chuyển / đủ ĐK', 'Không chuyển dù đủ ĐK'], khoas.map((k) => { const rr = rows.filter((r) => (r.khoa || '—') === k), dk = rr.filter((r) => yes(ksDu(r, 'thoa_dk'))), cd = dk.filter((r) => yes(ksDu(r, 'chuyen_doi'))); const rt = dk.length ? cd.length / dk.length : null; return [escapeHtml(k), rr.length, dk.length, cd.length, `<span style="font-weight:700;color:${rt != null && rt < 0.8 ? '#b91c1c' : '#047857'};">${ksPct(rt)}</span>`, dk.length - cd.length]; }));
   const lst = (title, arr) => dlsCard(`${title} (${arr.length})`, arr.length ? ksTable(['Mã HSBA', 'Khoa', 'Chẩn đoán', 'KS đường tiêm', 'Ngày KS tiêm', 'Ghi nhận'], arr.map((r) => [`<span style="font-family:monospace;">${escapeHtml(r.ma_hsba || '')}</span>`, escapeHtml(r.khoa || ''), escapeHtml(ksDu(r, 'icd').slice(0, 60)), escapeHtml(ksDu(r, 'ks_tiem').replace(/\n/g, ', ')), escapeHtml(ksDu(r, 'ngay_ks_tiem')), escapeHtml(ksDu(r, 'hop_ly') || ksDu(r, 'hinh_thuc'))])) : '<div class="text-sm text-emerald-700">Không có HSBA nào.</div>', 'Không lưu tên người bệnh — tra cứu lại bệnh án bằng mã HSBA.');
   const charts = `<div class="grid md:grid-cols-2 gap-4">${ksBarCard('Hình thức chuyển đổi', ksCount(chuyen, (r) => ksDu(r, 'hinh_thuc')))}${ksBarCard('Loại nhiễm khuẩn', ksCount(rows, (r) => ksDu(r, 'loai_nk')))}${ksBarCard('Nhóm kháng sinh tiêm truyền', ksCount(rows, (r) => ksDu(r, 'nhom_ks')))}${ksBarCard('Kháng sinh đường uống sau chuyển đổi', ksCount(chuyen, (r) => ksDu(r, 'ks_uong').replace(/\n/g, ' + ')).slice(0, 10), '#3b82f6')}</div>`;
-  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div><div class="grid md:grid-cols-2 gap-4">${funnel}${dlsCard('Theo khoa', kt)}</div>${charts}${lst('⚠️ Đủ điều kiện nhưng không chuyển đổi', khongCd)}${lst('⚠️ Chuyển đổi chưa đúng hướng dẫn', chuaHopLy)}`;
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div><div class="grid md:grid-cols-2 gap-4">${funnel}${dlsCard('Theo khoa', kt)}</div>${charts}${lst('⚠️ Đủ điều kiện nhưng không chuyển đổi', khongCd)}${lst('⚠️ Chuyển đổi chưa đúng hướng dẫn', chuaHopLy)}`;
 }
 
 // ---------- Dự phòng ----------
@@ -2679,7 +2985,7 @@ function ksDuPhongHTML() {
   rows.forEach((r) => ksActiveList(ksDu(r, 'khang_sinh')).forEach((a) => acts.set(a, (acts.get(a) || 0) + 1)));
   const actPairs = Array.from(acts.entries()).sort((a, b) => b[1] - a[1]);
   const lst = bad.length ? dlsCard(`⚠️ Ca cần rà soát (${bad.length})`, ksTable(['Mã HSBA', 'Khoa', 'Phẫu thuật', 'Phân loại', 'Kháng sinh', 'Ghi chú'], bad.map((r) => [`<span style="font-family:monospace;">${escapeHtml(r.ma_hsba || '')}</span>`, escapeHtml(r.khoa || ''), escapeHtml(ksDu(r, 'ten_pt').slice(0, 70)), escapeHtml(pl(r)), escapeHtml(ksDu(r, 'khang_sinh').replace(/\n/g, ' ')), escapeHtml(ksDu(r, 'ghi_chu'))]))) : '';
-  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div>
+  return `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin-bottom:16px;">${kpis}</div>
     <div class="grid md:grid-cols-2 gap-4">${ksBarCard('Phân loại phẫu thuật', ksCount(rows, pl), '#f59e0b')}${ksBarCard('Kháng sinh sử dụng (theo hoạt chất)', actPairs, '#009247')}</div>${dlsCard('Theo khoa', kt)}${lst}`;
 }
 
@@ -2911,6 +3217,973 @@ function attachKsEvents() {
   const f = document.getElementById('ks-import-file'); if (f) f.addEventListener('change', handleKsImport);
 }
 
+// ---------------------------------------------------------------
+// PHÂN TÍCH HIỆU QUẢ KÊ ĐƠN (mục con của tab "Tra cứu Dược", cạnh "Quản lý sử dụng kháng sinh")
+// Xem được: editor, khoaduoc_xn, bgd (như Dược lâm sàng). Chỉ editor import.
+// Dữ liệu: bhyt_kd_chi_so  (sheet năm "2026", "2025 trừ BVL": chỉ số × tháng)
+//          bhyt_kd_chi_tiet (số liệu theo khoa/bác sĩ của từng tháng — KHÔNG lưu tên, mã, SĐT, địa chỉ, thẻ BHYT người bệnh)
+// ---------------------------------------------------------------
+const KD_SECS = [['overview', 'Tổng quan theo tháng'], ['bs', 'Theo khoa / bác sĩ'], ['bodon', 'Bỏ đơn'], ['dainay', 'Đơn > 30 ngày & đơn không chỉ định cận lâm sàng']];
+function kdS() {
+  if (!state.kd) state.kd = { loaded: false, loading: false, ci: [], ct: [], sec: 'overview', year: null, month: null, pick: null, loai: 'op', bsSort: 'ban' };
+  return state.kd;
+}
+function ensureKdLoaded() {
+  const d = kdS();
+  if (d.loaded || d.loading) return;
+  d.loading = true;
+  Promise.all([fetchAllRows('bhyt_kd_chi_so', ['nam', 'thang', 'stt']), fetchAllRows('bhyt_kd_chi_tiet', ['nam', 'thang', 'id'])]).then(([a, b]) => {
+    d.ci = a || []; d.ct = b || []; d.loaded = true; d.loading = false; d._idx = null;
+    kdPickDefaults(true);
+    renderTab();
+  });
+}
+function kdYears() {
+  const d = kdS();
+  return Array.from(new Set([...d.ci.map((r) => r.nam), ...d.ct.map((r) => r.nam)])).sort((a, b) => b - a);
+}
+function kdMonths(y) {
+  const d = kdS();
+  return Array.from(new Set([...d.ci.filter((r) => r.nam === y && r.gia_tri != null).map((r) => r.thang), ...d.ct.filter((r) => r.nam === y).map((r) => r.thang)])).sort((a, b) => a - b);
+}
+function kdPickDefaults(force) {
+  const d = kdS(), ys = kdYears();
+  if (force || !d.year || !ys.includes(d.year)) d.year = ys[0] || new Date().getFullYear();
+  const ms = kdMonths(d.year);
+  if (force || !d.month || !ms.includes(d.month)) d.month = ms.length ? ms[ms.length - 1] : 1;
+}
+
+// ---------- Tên chỉ số viết đầy đủ (giữ tên gốc trong file ở phần chú thích) ----------
+function kdNiceGroup(g) {
+  let s = String(g || '').trim();
+  const scope = /^OP\b/.test(s) ? 'Ngoại trú' : /^IP\b/.test(s) ? 'Nội trú' : '';
+  s = s.replace(/^(OP|IP)\s*/, '');
+  const map = [
+    [/^vol\s*-\s*Khám$/i, 'Số lượt khám'],
+    [/^vol\s*-\s*Kê đơn$/i, 'Số lượt được kê đơn'],
+    [/^vol\s*-\s*Mua đơn$/i, 'Số lượt mua đơn'],
+    [/^vol\s*-\s*Tỷ lệ kê đơn$/i, 'Tỷ lệ kê đơn (lượt kê đơn / lượt khám)'],
+    [/^vol\s*-\s*Tỷ lệ mua đơn$/i, 'Tỷ lệ mua đơn (lượt mua đơn / lượt kê đơn)'],
+    [/^rev.*-\s*kê đơn$/i, 'Doanh thu thuốc và vật tư theo đơn đã kê'],
+    [/^rev.*-\s*mua đơn$/i, 'Doanh thu thuốc và vật tư theo đơn người bệnh đã mua'],
+    [/^rev.*tỷ lệ mua đơn\/kê đơn$/i, 'Tỷ lệ doanh thu đơn đã mua / đơn đã kê'],
+    [/^bill.*-\s*kê đơn$/i, 'Giá trị trung bình 1 đơn thuốc (billsize) theo đơn đã kê'],
+    [/^bill.*-\s*mua đơn$/i, 'Giá trị trung bình 1 đơn thuốc (billsize) theo đơn đã mua'],
+    [/^bill.*tỷ lệ mua đơn\/kê đơn$/i, 'Tỷ lệ billsize đơn đã mua / đơn đã kê'],
+    [/^cost\/rev/i, 'Tỷ lệ chi phí (giá vốn) / doanh thu thuốc và vật tư'],
+    [/^cost/i, 'Chi phí (giá vốn) thuốc và vật tư'],
+  ];
+  const hit = map.find(([re]) => re.test(s));
+  return (scope ? scope + ' – ' : '') + (hit ? hit[1] : s);
+}
+function kdKind(nhom) {
+  if (/tỷ lệ|cost\/rev/i.test(nhom)) return 'pct';
+  if (/rev|cost|bill/i.test(nhom)) return 'money';
+  return 'count';
+}
+// Danh sách chỉ số (giữ thứ tự trong file) + giá trị theo năm/tháng
+function kdIndex() {
+  const d = kdS();
+  if (d._idx) return d._idx;
+  const map = new Map();
+  d.ci.forEach((r) => {
+    const key = r.nhom + '||' + (r.chi_tieu || '');
+    if (!map.has(key)) map.set(key, { key, nhom: r.nhom, chiTieu: r.chi_tieu || '', stt: r.stt, kind: kdKind(r.nhom), v: {} });
+    const it = map.get(key);
+    if (r.nam === d.year) it.stt = r.stt;
+    it.v[r.nam + '-' + r.thang] = r.gia_tri;
+  });
+  const list = Array.from(map.values()).sort((a, b) => a.stt - b.stt);
+  d._idx = { list, byKey: new Map(list.map((it) => [it.key, it])) };
+  return d._idx;
+}
+function kdVal(key, y, m) { const it = kdIndex().byKey.get(key); if (!it) return null; const v = it.v[y + '-' + m]; return v == null ? null : +v; }
+function kdFind(re, sub) { const it = kdIndex().list.find((x) => re.test(x.nhom) && (x.chiTieu || '') === (sub || '')); return it ? it.key : null; }
+function kdMoney(v) {
+  if (v == null || isNaN(v)) return '—';
+  const a = Math.abs(v);
+  if (a >= 1e9) return dlsNF.format(+(v / 1e9).toFixed(2)) + ' tỷ';
+  if (a >= 1e6) return dlsNF.format(+(v / 1e6).toFixed(1)) + ' triệu';
+  return dlsNF.format(Math.round(v)) + ' đ';
+}
+function kdFmt(v, kind) {
+  if (v == null || isNaN(v)) return '—';
+  if (kind === 'pct') return dlsNF.format(+(v * 100).toFixed(1)) + '%';
+  if (kind === 'money') return dlsNF.format(Math.round(v));
+  return dlsNF.format(Math.round(v));
+}
+function kdCmp(cur, prev, kind, label, lowerBetter) {
+  if (cur == null || prev == null) return '';
+  const diff = cur - prev;
+  if (Math.abs(diff) < 1e-9) return `<span style="color:#64748b;">= ${label}</span>`;
+  const up = diff > 0, good = lowerBetter ? !up : up;
+  const txt = kind === 'pct' ? dlsNF.format(+(Math.abs(diff) * 100).toFixed(1)) + ' điểm %' : (prev ? dlsNF.format(+(Math.abs(diff) / Math.abs(prev) * 100).toFixed(1)) + '%' : kdMoney(Math.abs(diff)));
+  return `<span style="color:${good ? '#047857' : '#b91c1c'};">${up ? '▲' : '▼'} ${txt} so với ${label}</span>`;
+}
+
+// ---------- Trang chính ----------
+function kdHTML() {
+  const d = kdS(), dl = dlsS();
+  dl.pending = []; dl.seq = 0;
+  if (d.loading || !d.loaded) return '<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Đang tải phân tích hiệu quả kê đơn...</div>';
+  const canEdit = state.role === 'editor';
+  const ys = kdYears(), ms = kdMonths(d.year);
+  const nav = KD_SECS.map(([k, lb]) => `<button data-kd-sec="${k}" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid ${d.sec === k ? '#009247' : '#cbd5e1'};background:${d.sec === k ? '#009247' : '#fff'};color:${d.sec === k ? '#fff' : '#475569'};">${lb}</button>`).join('');
+  const bar = `<div class="flex items-center gap-3 flex-wrap mb-3">
+      <label class="text-xs text-slate-500">Năm <select id="kd-year" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ys.length ? ys : [d.year]).map((y) => `<option value="${y}" ${y === d.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label class="text-xs text-slate-500">Tháng <select id="kd-month" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ms.length ? ms : [d.month]).map((m) => `<option value="${m}" ${m === d.month ? 'selected' : ''}>Tháng ${m}</option>`).join('')}</select></label>
+      ${canEdit ? `<span style="margin-left:auto;"><input type="file" id="kd-import-file" accept=".xlsx,.xls" class="hidden" /><button id="btn-kd-import" class="border border-slate-300 text-slate-700 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-50">Import file phân tích hiệu quả kê đơn (Excel)</button></span>` : ''}
+    </div><div id="kd-import-msg"></div><div class="flex gap-2 flex-wrap mb-4">${nav}</div>`;
+  let body;
+  if (!d.ci.length && !d.ct.length) body = `<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Chưa có dữ liệu.${canEdit ? ' Bấm "Import file phân tích hiệu quả kê đơn" và chọn file Excel hằng tháng (VD: Thang_11_2026_DKTK_Phan_tich_hieu_qua_ke_don.xlsx).' : ''}</div>`;
+  else if (d.sec === 'overview') body = kdOverviewHTML();
+  else if (d.sec === 'bs') body = kdBsHTML();
+  else if (d.sec === 'bodon') body = kdBoDonHTML();
+  else body = kdDaiNgayHTML();
+  return bar + body;
+}
+const kdEmpty = (t) => `<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">${t}</div>`;
+
+// ---------- 1. Tổng quan theo tháng ----------
+function kdOverviewHTML() {
+  const d = kdS(), y = d.year, m = d.month, idx = kdIndex();
+  if (!idx.list.some((it) => Object.keys(it.v).some((k) => k.startsWith(y + '-')))) return kdEmpty('Chưa có bảng chỉ số năm ' + y + ' (sheet "' + y + '" trong file).');
+  const K = {
+    opKham: kdFind(/^OP vol - Khám$/i), opRate: kdFind(/^OP vol - Tỷ lệ kê đơn$/i), opBuy: kdFind(/^OP vol - Tỷ lệ mua đơn$/i),
+    opBuyX: kdFind(/^OP vol - Tỷ lệ mua đơn$/i, 'Tổng (trừ vãng lai)'),
+    opRev: kdFind(/^OP rev.*- mua đơn$/i), opBill: kdFind(/^OP bill.*- mua đơn$/i), opCR: kdFind(/^OP cost\/rev/i),
+    ipKham: kdFind(/^IP vol - Khám$/i), ipRate: kdFind(/^IP vol - Tỷ lệ kê đơn$/i), ipRev: kdFind(/^IP rev.*- mua đơn$/i), ipBill: kdFind(/^IP bill.*- mua đơn$/i), ipCR: kdFind(/^IP cost\/rev/i),
+  };
+  const card = (label, key, kind, opts) => {
+    opts = opts || {};
+    let c = key ? kdVal(key, y, m) : null, p = key ? kdVal(key, y, m - 1) : null, ly = key ? kdVal(key, y - 1, m) : null;
+    if (opts.margin) { c = c == null ? null : 1 - c; p = p == null ? null : 1 - p; ly = ly == null ? null : 1 - ly; }
+    const val = kind === 'money' ? kdMoney(c) : kdFmt(c, kind);
+    const sub = [m > 1 ? kdCmp(c, p, kind, 'tháng trước', opts.lowerBetter) : '', kdCmp(c, ly, kind, 'cùng kỳ ' + (y - 1), opts.lowerBetter)].filter(Boolean).join('<br>');
+    return dlsKpi(label, val, sub || (opts.note || ''), 'neutral');
+  };
+  const grid = (cards) => `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;">${cards.join('')}</div>`;
+  const op = grid([
+    card('Số lượt khám ngoại trú', K.opKham, 'count'),
+    card('Tỷ lệ kê đơn ngoại trú', K.opRate, 'pct'),
+    card('Tỷ lệ mua đơn ngoại trú (trừ vãng lai)', K.opBuyX || K.opBuy, 'pct'),
+    card('Doanh thu thuốc và vật tư ngoại trú (đơn đã mua)', K.opRev, 'money'),
+    card('Giá trị trung bình 1 đơn ngoại trú (billsize)', K.opBill, 'money'),
+    card('Biên lợi nhuận thuốc và vật tư ngoại trú', K.opCR, 'pct', { margin: true }),
+  ]);
+  const ip = grid([
+    card('Số lượt người bệnh nội trú', K.ipKham, 'count'),
+    card('Tỷ lệ kê đơn ra viện nội trú', K.ipRate, 'pct'),
+    card('Doanh thu thuốc và vật tư nội trú (đơn đã mua)', K.ipRev, 'money'),
+    card('Giá trị trung bình 1 đơn nội trú (billsize)', K.ipBill, 'money'),
+    card('Biên lợi nhuận thuốc và vật tư nội trú', K.ipCR, 'pct', { margin: true }),
+  ]);
+  // Biểu đồ xu hướng: chỉ số được chọn, năm nay so với năm trước
+  if (!d.pick || !idx.byKey.has(d.pick)) d.pick = K.opRev || (idx.list[0] && idx.list[0].key);
+  const it = idx.byKey.get(d.pick);
+  const labels = Array.from({ length: 12 }, (_, i) => 'T' + (i + 1));
+  const conv = (v) => (v == null ? null : it.kind === 'pct' ? +(v * 100).toFixed(1) : it.kind === 'money' ? +(v / 1e6).toFixed(1) : v);
+  const ds = [y, y - 1].filter((yy) => labels.some((_, i) => kdVal(it.key, yy, i + 1) != null)).map((yy, i) => ({
+    label: 'Năm ' + yy, data: labels.map((_, k) => conv(kdVal(it.key, yy, k + 1))), borderColor: i ? '#94a3b8' : '#009247', backgroundColor: i ? '#94a3b8' : '#009247', borderDash: i ? [5, 4] : [], tension: 0.25, spanGaps: true,
+    datalabels: { display: !i, align: 'top', color: '#007037', font: { size: 10, weight: 'bold' }, formatter: (v) => (v == null ? '' : dlsNF.format(v)) },
+  }));
+  const unit = it.kind === 'pct' ? '%' : it.kind === 'money' ? 'triệu đồng' : 'lượt';
+  const opts = kdIndex().list.map((x) => `<option value="${escapeHtml(x.key)}" ${x.key === d.pick ? 'selected' : ''}>${escapeHtml(kdNiceGroup(x.nhom) + (x.chiTieu ? ' – ' + x.chiTieu : ''))}</option>`).join('');
+  const trend = dlsCard('📈 Xu hướng theo tháng (so với năm trước)',
+    `<select id="kd-pick" class="border border-slate-300 rounded-md px-2 py-1 text-sm mb-2" style="max-width:100%;">${opts}</select>` +
+    dlsChartBox({ type: 'line', data: { labels, datasets: ds }, options: dlsBase({ layout: { padding: { top: 18 } }, plugins: { datalabels: {}, legend: { position: 'bottom' } }, scales: { y: { beginAtZero: it.kind !== 'pct', title: { display: true, text: unit } }, x: { title: { display: true, text: 'Tháng' } } } }) }, 280));
+  // Cơ cấu doanh thu ngoại trú theo nhóm hàng
+  const parts = ['Thuốc BHYT', 'Thuốc DV', 'TPCN', 'Vật tư - hóa chất'];
+  const partName = { 'Thuốc BHYT': 'Thuốc bảo hiểm y tế', 'Thuốc DV': 'Thuốc dịch vụ', TPCN: 'Thực phẩm chức năng', 'Vật tư - hóa chất': 'Vật tư – hóa chất' };
+  const mix = (re, title) => {
+    const keys = parts.map((p) => kdFind(re, p));
+    if (!keys.some(Boolean)) return '';
+    const upto = Math.max(...kdMonths(y), 1);
+    const lb = Array.from({ length: upto }, (_, i) => 'T' + (i + 1));
+    return dlsCard(title, dlsChartBox({ type: 'bar', data: { labels: lb, datasets: keys.map((k, i) => ({ label: partName[parts[i]], data: lb.map((_, j) => { const v = k ? kdVal(k, y, j + 1) : null; return v == null ? null : +(v / 1e6).toFixed(1); }), backgroundColor: DLS_COLORS[i] })) }, options: dlsBase({ scales: { x: { stacked: true, title: { display: true, text: 'Tháng' } }, y: { stacked: true, title: { display: true, text: 'triệu đồng' } } } }) }, 260));
+  };
+  const mixes = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;">${mix(/^OP rev.*- mua đơn$/i, 'Cơ cấu doanh thu ngoại trú theo nhóm hàng (đơn đã mua)')}${mix(/^IP rev.*- mua đơn$/i, 'Cơ cấu doanh thu nội trú theo nhóm hàng (đơn đã mua)')}</div>`;
+  return `<div class="text-xs text-slate-500 mb-2">Số liệu tháng ${m}/${y}. So sánh với tháng trước và cùng kỳ năm ${y - 1} (nếu file có sheet năm ${y - 1}).</div>
+    ${dlsCard('Ngoại trú', op)}${dlsCard('Nội trú', ip)}${trend}${mixes}${kdMatrixHTML(y)}`;
+}
+function kdMatrixHTML(y) {
+  const list = kdIndex().list;
+  const upto = Math.max(...kdMonths(y), 1);
+  const th = 'padding:4px 6px;text-align:right;font-weight:600;color:#64748b;white-space:nowrap;border-bottom:1px solid #e2e8f0;';
+  const ytd = (it) => {
+    const vs = Array.from({ length: upto }, (_, i) => kdVal(it.key, y, i + 1)).filter((v) => v != null);
+    if (!vs.length) return null;
+    return it.kind === 'count' || (it.kind === 'money' && !/bill/i.test(it.nhom)) ? vs.reduce((a, b) => a + b, 0) : vs.reduce((a, b) => a + b, 0) / vs.length;
+  };
+  const body = list.map((it) => {
+    const isParent = !it.chiTieu;
+    const cells = Array.from({ length: upto }, (_, i) => `<td style="padding:4px 6px;text-align:right;white-space:nowrap;">${kdFmt(kdVal(it.key, y, i + 1), it.kind)}</td>`).join('');
+    return `<tr style="border-bottom:1px solid #f1f5f9;${isParent ? 'background:#f8fafc;font-weight:700;' : ''}">
+      <td style="padding:4px 6px;min-width:260px;${isParent ? '' : 'padding-left:20px;color:#475569;'}" title="${escapeHtml(it.nhom)}">${escapeHtml(isParent ? kdNiceGroup(it.nhom) : it.chiTieu)}</td>${cells}
+      <td style="padding:4px 8px;text-align:right;font-weight:700;color:#007037;white-space:nowrap;">${kdFmt(ytd(it), it.kind)}</td></tr>`;
+  }).join('');
+  return dlsCard(`Bảng chỉ số năm ${y} theo tháng`, `<div style="overflow-x:auto;max-height:560px;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead style="position:sticky;top:0;background:#fff;"><tr><th style="${th}text-align:left;">Chỉ số</th>${Array.from({ length: upto }, (_, i) => `<th style="${th}">T${i + 1}</th>`).join('')}<th style="${th}" title="Số lượt, doanh thu, chi phí: cộng dồn; tỷ lệ và billsize: trung bình các tháng">Lũy kế / TB</th></tr></thead><tbody>${body}</tbody></table></div>`, 'Tiền: đồng. Cột cuối: số lượt, doanh thu, chi phí cộng dồn từ đầu năm; tỷ lệ và billsize lấy trung bình các tháng.');
+}
+
+// ---------- Số liệu chi tiết của tháng ----------
+function kdCt(loai, y, m) { const d = kdS(); return d.ct.filter((r) => r.loai === loai && r.nam === (y || d.year) && r.thang === (m || d.month)); }
+function kdBsKey(name) { return String(name || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.,]/g, '').replace(/\b(bs|ths|ts|cki|ckii|bscki|bsckii|nội trú)\b/g, '').replace(/\s+/g, ' ').trim(); }
+function kdTable(head, rows, opts) {
+  opts = opts || {};
+  const th = 'padding:6px 8px;font-weight:600;color:#64748b;border-bottom:1px solid #e2e8f0;white-space:nowrap;';
+  return `<div style="overflow-x:auto;${opts.maxH ? 'max-height:' + opts.maxH + 'px;' : ''}"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead style="position:sticky;top:0;background:#fff;"><tr>${head.map((h, i) => `<th style="${th}text-align:${i < (opts.left || 1) ? 'left' : 'right'};">${h}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr style="border-bottom:1px solid #f1f5f9;${r._total ? 'background:#f8fafc;font-weight:700;' : ''}">${r.cells.map((c, i) => `<td style="padding:5px 8px;text-align:${i < (opts.left || 1) ? 'left' : 'right'};white-space:nowrap;">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------- 2. Theo khoa / bác sĩ ----------
+function kdBsHTML() {
+  const d = kdS(), y = d.year, m = d.month, isOp = d.loai !== 'ip';
+  const bs = kdCt(isOp ? 'op_bs' : 'ip_bs');
+  const tog = `<div class="flex rounded-md border border-slate-300 overflow-hidden w-fit mb-3 text-sm">${[['op', 'Ngoại trú (nhà thuốc)'], ['ip', 'Nội trú (đơn thuốc ra viện)']].map(([k, lb]) => `<button data-kd-loai="${k}" class="px-3 py-1.5 ${d.loai === k || (k === 'op' && d.loai !== 'ip') ? 'bg-brand-900 text-white' : 'bg-white text-slate-600'}">${lb}</button>`).join('')}</div>`;
+  if (!bs.length) return tog + kdEmpty(`Chưa có số liệu ${isOp ? 'nhà thuốc (sheet "Nhà thuốc")' : 'đơn thuốc ra viện (sheet "Đơn thuốc RV")'} tháng ${m}/${y}.`);
+  const g = (r, k) => +((r.du_lieu || {})[k] || 0);
+  // Gộp theo khoa
+  const khoa = new Map();
+  bs.forEach((r) => {
+    const k = r.khoa || '(chưa rõ khoa)';
+    if (!khoa.has(k)) khoa.set(k, { khoa: k, ke: 0, tp: 0, ba: 0, mua: 0, ban: 0, ln: 0 });
+    const x = khoa.get(k);
+    x.ke += g(r, 'ke_don'); x.tp += g(r, 'thu_phi'); x.ba += g(r, 'so_ba'); x.mua += g(r, 'mua'); x.ban += g(r, 'ban'); x.ln += g(r, 'ln');
+  });
+  const ipK = new Map(kdCt('ip_khoa').map((r) => [r.khoa, r.du_lieu || {}]));
+  const kList = Array.from(khoa.values()).sort((a, b) => b.ban - a.ban);
+  let tot = kList.reduce((s, x) => { ['ke', 'tp', 'ba', 'mua', 'ban', 'ln'].forEach((k) => { s[k] += x[k]; }); return s; }, { ke: 0, tp: 0, ba: 0, mua: 0, ban: 0, ln: 0 });
+  // Dòng tổng lấy đúng "Grand Total" trong file (Excel đếm người bệnh không trùng giữa các bác sĩ)
+  const ft = kdCt(isOp ? 'op_tong' : 'ip_tong')[0];
+  if (ft) { const f = ft.du_lieu; tot = { ke: +f.ke_don || 0, tp: +f.thu_phi || 0, ba: +f.so_ba || 0, mua: +f.mua || 0, ban: +f.ban || 0, ln: +f.ln || 0 }; }
+  const pct = (a, b) => (b ? dlsNF.format(+(a / b * 100).toFixed(1)) + '%' : '—');
+  const nf = (v) => dlsNF.format(Math.round(v));
+  let khoaTable;
+  if (isOp) {
+    const head = ['Khoa / phòng', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí', 'Doanh thu (đồng)', 'Giá vốn (đồng)', 'Lợi nhuận (đồng)', 'Tỷ suất lợi nhuận', 'Billsize (đồng/lượt thu phí)'];
+    const row = (x, t) => ({ _total: t, cells: [escapeHtml(x.khoa), nf(x.ke), nf(x.tp), pct(x.tp, x.ke), nf(x.ban), nf(x.mua), nf(x.ln), pct(x.ln, x.ban), x.tp ? nf(x.ban / x.tp) : '—'] });
+    khoaTable = kdTable(head, [...kList.map((x) => row(x)), row({ ...tot, khoa: 'Tổng cộng' }, true)]);
+  } else {
+    const head = ['Khoa / phòng', 'Số người bệnh điều trị nội trú', 'Số người bệnh được kê đơn ra viện thu phí', 'Tỷ lệ kê đơn ra viện', 'Doanh thu (đồng)', 'Giá vốn (đồng)', 'Lợi nhuận (đồng)', 'Tỷ suất lợi nhuận', 'Billsize (đồng/người bệnh)'];
+    const ikT = (kdCt('ip_khoa_tong')[0] || {}).du_lieu;
+    const row = (x, t) => {
+      const kk = t ? (ikT || { noi_tru: Array.from(ipK.values()).reduce((s, v) => s + (+v.noi_tru || 0), 0) }) : (ipK.get(x.khoa) || {});
+      const nt = +kk.noi_tru || 0, ba = kk.ke_don_rv != null ? +kk.ke_don_rv : x.ba;
+      return { _total: t, cells: [escapeHtml(x.khoa), nt ? nf(nt) : '—', nf(ba), nt ? pct(ba, nt) : '—', nf(x.ban), nf(x.mua), nf(x.ln), pct(x.ln, x.ban), ba ? nf(x.ban / ba) : '—'] };
+    };
+    khoaTable = kdTable(head, [...kList.map((x) => row(x)), row({ ...tot, khoa: 'Tổng cộng' }, true)]);
+  }
+  // Chỉ số kê đơn hợp lý theo bác sĩ (ngoại trú): đơn không chỉ định cận lâm sàng, đơn > 30 ngày, bỏ đơn
+  const kc = new Map(), dn = new Map(), bd = new Map();
+  kdCt('khong_cls').forEach((r) => { const k = kdBsKey(r.bac_si); const x = kc.get(k) || { ba: 0, tk: 0 }; x.ba += +(r.du_lieu.so_ba || 0); x.tk += +(r.du_lieu.tai_kham || 0); kc.set(k, x); });
+  kdCt('dai_ngay').forEach((r) => { const k = kdBsKey(r.bac_si); dn.set(k, (dn.get(k) || 0) + 1); });
+  kdCt('bo_don').forEach((r) => { const k = kdBsKey(r.bac_si); const x = bd.get(k) || { don: new Set(), tien: 0 }; x.don.add(r.du_lieu.ma_don); x.tien += +(r.du_lieu.tien_khong || 0); bd.set(k, x); });
+  const sorted = [...bs].sort((a, b) => g(b, d.bsSort) - g(a, d.bsSort));
+  const sortBtn = (k, lb) => `<button data-kd-sort="${k}" style="font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid ${d.bsSort === k ? '#009247' : '#cbd5e1'};background:${d.bsSort === k ? '#ecfdf5' : '#fff'};color:${d.bsSort === k ? '#047857' : '#475569'};">${lb}</button>`;
+  const head = isOp
+    ? ['Khoa / phòng', 'Bác sĩ', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí', 'Doanh thu (đồng)', 'Lợi nhuận (đồng)', 'Billsize (đồng)', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ đơn không chỉ định cận lâm sàng', 'Đơn > 30 ngày', 'Số đơn bị bỏ / tiền bỏ đơn']
+    : ['Khoa / phòng', 'Bác sĩ', 'Số người bệnh được kê đơn ra viện', 'Doanh thu (đồng)', 'Lợi nhuận (đồng)', 'Tỷ suất lợi nhuận', 'Billsize (đồng)'];
+  const rows = sorted.map((r) => {
+    const k = kdBsKey(r.bac_si), c = kc.get(k), b = bd.get(k);
+    return { cells: isOp
+      ? [escapeHtml(r.khoa || ''), escapeHtml(r.bac_si || ''), nf(g(r, 'ke_don')), nf(g(r, 'thu_phi')), pct(g(r, 'thu_phi'), g(r, 'ke_don')), nf(g(r, 'ban')), nf(g(r, 'ln')), nf(g(r, 'bill')), c ? nf(c.ba) : '—', c ? pct(c.ba, g(r, 'ke_don')) : '—', dn.get(k) ? nf(dn.get(k)) : '—', b ? `${b.don.size} đơn / ${nf(b.tien)}` : '—']
+      : [escapeHtml(r.khoa || ''), escapeHtml(r.bac_si || ''), nf(g(r, 'so_ba')), nf(g(r, 'ban')), nf(g(r, 'ln')), pct(g(r, 'ln'), g(r, 'ban')), nf(g(r, 'bill'))] };
+  });
+  const top = sorted.filter((r) => !/vãng lai/i.test(r.bac_si || '')).slice(0, 15);
+  const chart = dlsChartBox({ type: 'bar', data: { labels: top.map((r) => r.bac_si), datasets: [
+    { label: 'Doanh thu (triệu đồng)', data: top.map((r) => +(g(r, 'ban') / 1e6).toFixed(1)), backgroundColor: '#009247', datalabels: { anchor: 'end', align: 'end', color: '#007037', font: { size: 10, weight: 'bold' } } },
+    { label: 'Lợi nhuận (triệu đồng)', data: top.map((r) => +(g(r, 'ln') / 1e6).toFixed(1)), backgroundColor: '#f59e0b', datalabels: { anchor: 'end', align: 'end', color: '#b45309', font: { size: 10 } } },
+  ] }, options: dlsBase({ indexAxis: 'y', layout: { padding: { right: 40 } }, plugins: { datalabels: {}, legend: { position: 'bottom' } }, scales: { x: { beginAtZero: true, title: { display: true, text: 'triệu đồng' } } } }) }, Math.max(260, top.length * 34));
+  const billChart = dlsChartBox({ type: 'bar', data: { labels: top.map((r) => r.bac_si), datasets: [{ label: 'Billsize (nghìn đồng)', data: top.map((r) => +(g(r, 'bill') / 1e3).toFixed(0)), backgroundColor: '#3b82f6', datalabels: { anchor: 'end', align: 'end', color: '#1d4ed8', font: { size: 10, weight: 'bold' } } }] }, options: dlsBase({ indexAxis: 'y', layout: { padding: { right: 40 } }, plugins: { datalabels: {}, legend: { display: false } }, scales: { x: { beginAtZero: true, title: { display: true, text: 'nghìn đồng / đơn' } } } }) }, Math.max(260, top.length * 28));
+  return tog + dlsCard(`Theo khoa / phòng – tháng ${m}/${y}`, khoaTable) +
+    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;">${dlsCard('Top 15 bác sĩ theo ' + ({ ban: 'doanh thu', ln: 'lợi nhuận', bill: 'billsize', ke_don: 'số lượt kê đơn', so_ba: 'số người bệnh' }[d.bsSort] || 'doanh thu') + ' – doanh thu và lợi nhuận', chart)}${dlsCard('Billsize theo bác sĩ (top 15 cùng thứ tự)', billChart)}</div>` +
+    dlsCard(`Theo bác sĩ – tháng ${m}/${y}`, `<div class="flex gap-2 flex-wrap mb-2 text-xs text-slate-500 items-center">Sắp xếp theo: ${sortBtn('ban', 'Doanh thu')}${sortBtn('ln', 'Lợi nhuận')}${sortBtn('bill', 'Billsize')}${isOp ? sortBtn('ke_don', 'Số lượt kê đơn') : sortBtn('so_ba', 'Số người bệnh')}</div>` + kdTable(head, rows, { left: 2, maxH: 520 }),
+    isOp ? 'Tỷ lệ đơn không chỉ định cận lâm sàng = số đơn không chỉ định cận lâm sàng / số lượt được kê đơn của bác sĩ.' : '');
+}
+
+// ---------- 3. Bỏ đơn ----------
+function kdBoDonHTML() {
+  const d = kdS(), y = d.year, m = d.month, rows = kdCt('bo_don');
+  if (!rows.length) return kdEmpty(`Chưa có số liệu bỏ đơn tháng ${m}/${y} (sheet "BĐ${m}").`);
+  const nf = (v) => dlsNF.format(Math.round(v));
+  const don = new Map();
+  rows.forEach((r) => { const x = r.du_lieu; if (!don.has(x.ma_don)) don.set(x.ma_don, { bs: r.bac_si, muc: x.muc, tien: 0, n: 0 }); const o = don.get(x.ma_don); o.tien += +x.tien_khong || 0; o.n++; if (x.muc && /không mua/i.test(x.muc)) o.muc = x.muc; });
+  const tong = rows.reduce((s, r) => s + (+r.du_lieu.tien_khong || 0), 0);
+  const nKhong = Array.from(don.values()).filter((o) => /không mua/i.test(o.muc || '')).length;
+  const kpi = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;">${[
+    dlsKpi('Số đơn bị bỏ', nf(don.size), `${nKhong} đơn bỏ hoàn toàn · ${don.size - nKhong} đơn bỏ một phần`, 'warn'),
+    dlsKpi('Số dòng thuốc / vật tư bị bỏ', nf(rows.length), '', 'neutral'),
+    dlsKpi('Tiền bỏ đơn (theo giá bán)', kdMoney(tong), 'Số lượng người bệnh không mua × giá bán', 'bad'),
+  ].join('')}</div>`;
+  const byBs = new Map();
+  rows.forEach((r) => { const k = r.bac_si || '(chưa rõ)'; const x = byBs.get(k) || { don: new Set(), dong: 0, tien: 0, hoan: new Set() }; x.don.add(r.du_lieu.ma_don); x.dong++; x.tien += +r.du_lieu.tien_khong || 0; if (/không mua/i.test(r.du_lieu.muc || '')) x.hoan.add(r.du_lieu.ma_don); byBs.set(k, x); });
+  const bsList = Array.from(byBs.entries()).sort((a, b) => b[1].tien - a[1].tien);
+  const bsTable = kdTable(['Bác sĩ kê đơn', 'Số đơn bị bỏ', 'Trong đó bỏ hoàn toàn', 'Số dòng thuốc / vật tư', 'Tiền bỏ đơn (đồng)'], bsList.map(([k, x]) => ({ cells: [escapeHtml(k), nf(x.don.size), nf(x.hoan.size), nf(x.dong), nf(x.tien)] })));
+  const chart = dlsChartBox({ type: 'bar', data: { labels: bsList.map(([k]) => k), datasets: [{ label: 'Tiền bỏ đơn (nghìn đồng)', data: bsList.map(([, x]) => +(x.tien / 1e3).toFixed(0)), backgroundColor: '#ef4444', datalabels: { anchor: 'end', align: 'end', color: '#b91c1c', font: { size: 10, weight: 'bold' } } }] }, options: dlsBase({ indexAxis: 'y', layout: { padding: { right: 40 } }, plugins: { datalabels: {}, legend: { display: false } }, scales: { x: { beginAtZero: true, title: { display: true, text: 'nghìn đồng' } } } }) }, Math.max(220, bsList.length * 30));
+  const byItem = new Map();
+  rows.forEach((r) => { const x = r.du_lieu, k = x.ten || '(không tên)'; const o = byItem.get(k) || { loai: x.loai_hang, don: new Set(), sl: 0, tien: 0, dvt: x.dvt }; o.don.add(x.ma_don); o.sl += +x.sl_khong || 0; o.tien += +x.tien_khong || 0; byItem.set(k, o); });
+  const itTable = kdTable(['Tên thuốc / vật tư', 'Phân loại', 'Số đơn bị bỏ', 'Số lượng không mua', 'Tiền bỏ đơn (đồng)'], Array.from(byItem.entries()).sort((a, b) => b[1].tien - a[1].tien).map(([k, o]) => ({ cells: [escapeHtml(k), escapeHtml(o.loai || ''), nf(o.don.size), nf(o.sl) + ' ' + escapeHtml(o.dvt || ''), nf(o.tien)] })), { maxH: 420 });
+  return `<div class="text-xs text-slate-500 mb-2">Đơn đã kê nhưng người bệnh không mua hoặc mua thiếu – tháng ${m}/${y}. Không lưu tên người bệnh.</div>${dlsCard('Tổng quan bỏ đơn', kpi)}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;">${dlsCard('Tiền bỏ đơn theo bác sĩ', chart)}${dlsCard('Bỏ đơn theo bác sĩ', bsTable)}</div>${dlsCard('Thuốc / vật tư bị bỏ', itTable)}`;
+}
+
+// ---------- 4. Đơn > 30 ngày & đơn không chỉ định cận lâm sàng ----------
+function kdDaiNgayHTML() {
+  const d = kdS(), y = d.year, m = d.month;
+  const dn = kdCt('dai_ngay'), kc = kdCt('khong_cls'), op = kdCt('op_bs');
+  if (!dn.length && !kc.length) return kdEmpty(`Chưa có số liệu đơn > 30 ngày / đơn không chỉ định cận lâm sàng tháng ${m}/${y}.`);
+  const nf = (v) => dlsNF.format(Math.round(v)), pct = (a, b) => (b ? dlsNF.format(+(a / b * 100).toFixed(1)) + '%' : '—');
+  const opKe = new Map(op.map((r) => [kdBsKey(r.bac_si), +(r.du_lieu.ke_don || 0)]));
+  const opT = kdCt('op_tong')[0];
+  const totKe = opT ? +opT.du_lieu.ke_don : op.reduce((s, r) => s + +(r.du_lieu.ke_don || 0), 0);
+  // Đơn > 30 ngày
+  const dnCls = dn.filter((r) => /^chỉ định/i.test(r.du_lieu.cls || '')).length, dnTk = dn.filter((r) => /^có/i.test(r.du_lieu.tai_kham || '')).length;
+  const lyDo = new Map(); dn.forEach((r) => { const k = (r.du_lieu.ghi_chu || '').trim() || '(không ghi lý do)'; lyDo.set(k, (lyDo.get(k) || 0) + 1); });
+  const dnBs = new Map(); dn.forEach((r) => { const k = r.bac_si || '(chưa rõ)'; const x = dnBs.get(k) || { khoa: r.khoa, n: 0, cls: 0, tk: 0, tien: 0, xin: 0 }; x.n++; if (/^chỉ định/i.test(r.du_lieu.cls || '')) x.cls++; if (/^có/i.test(r.du_lieu.tai_kham || '')) x.tk++; if (/xin/i.test(r.du_lieu.ghi_chu || '')) x.xin++; x.tien += +r.du_lieu.tien || 0; dnBs.set(k, x); });
+  const dnPart = dn.length ? dlsCard(`Đơn thuốc kê > 30 ngày – tháng ${m}/${y}`,
+    `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:12px;">${[
+      dlsKpi('Số đơn kê > 30 ngày', nf(dn.length), '', 'warn'),
+      dlsKpi('Có chỉ định cận lâm sàng', pct(dnCls, dn.length), `${dnCls}/${dn.length} đơn`, dnCls / dn.length >= 0.8 ? 'good' : 'warn'),
+      dlsKpi('Người bệnh tái khám', pct(dnTk, dn.length), `${dnTk}/${dn.length} đơn`, 'neutral'),
+      dlsKpi('Tổng tiền các đơn > 30 ngày', kdMoney(dn.reduce((s, r) => s + (+r.du_lieu.tien || 0), 0)), '', 'neutral'),
+    ].join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:12px;">
+      <div>${dlsChartBox({ type: 'doughnut', data: { labels: Array.from(lyDo.keys()), datasets: [{ data: Array.from(lyDo.values()), backgroundColor: DLS_COLORS }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right' }, datalabels: { color: '#fff', font: { weight: 'bold' } }, title: { display: true, text: 'Lý do kê đơn > 30 ngày' } } } }, 220)}</div>
+      <div>${kdTable(['Bác sĩ', 'Khoa', 'Số đơn > 30 ngày', 'Có chỉ định cận lâm sàng', 'Người bệnh tái khám', 'Do người bệnh xin', 'Tổng tiền (đồng)'], Array.from(dnBs.entries()).sort((a, b) => b[1].n - a[1].n).map(([k, x]) => ({ cells: [escapeHtml(k), escapeHtml(x.khoa || ''), nf(x.n), `${x.cls} (${pct(x.cls, x.n)})`, `${x.tk} (${pct(x.tk, x.n)})`, nf(x.xin), nf(x.tien)] })), { left: 2 })}</div>
+    </div>`) : '';
+  // Đơn không chỉ định cận lâm sàng
+  const kcBs = new Map(); kc.forEach((r) => { const k = r.bac_si || '(chưa rõ)'; const x = kcBs.get(k) || { khoa: r.khoa, ba: 0, tk: 0, icd: [] }; x.ba += +(r.du_lieu.so_ba || 0); x.tk += +(r.du_lieu.tai_kham || 0); (r.du_lieu.icd || []).forEach((i) => x.icd.push(i)); kcBs.set(k, x); });
+  const tongRow = kdCt('khong_cls_tong')[0];
+  const kcTot = tongRow ? +tongRow.du_lieu.so_ba : Array.from(kcBs.values()).reduce((s, x) => s + x.ba, 0), kcTk = tongRow ? +tongRow.du_lieu.tai_kham : Array.from(kcBs.values()).reduce((s, x) => s + x.tk, 0);
+  const icdAll = new Map(); kc.forEach((r) => (r.du_lieu.icd || []).forEach(([c, n]) => icdAll.set(c, (icdAll.get(c) || 0) + n)));
+  const icdTop = Array.from(icdAll.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const kcList = Array.from(kcBs.entries()).map(([k, x]) => ({ k, ...x, ke: opKe.get(kdBsKey(k)) || 0 })).sort((a, b) => (b.ke ? b.ba / b.ke : 0) - (a.ke ? a.ba / a.ke : 0));
+  const kcChart = dlsChartBox({ type: 'bar', data: { labels: kcList.map((x) => x.k), datasets: [{ label: 'Tỷ lệ đơn không chỉ định cận lâm sàng (%)', data: kcList.map((x) => (x.ke ? +(x.ba / x.ke * 100).toFixed(1) : null)), backgroundColor: '#8b5cf6', datalabels: { anchor: 'end', align: 'end', color: '#6d28d9', font: { size: 10, weight: 'bold' }, formatter: (v) => (v == null ? '' : v + '%') } }] }, options: dlsBase({ indexAxis: 'y', layout: { padding: { right: 44 } }, plugins: { datalabels: {}, legend: { display: false } }, scales: { x: { beginAtZero: true, title: { display: true, text: '% số lượt được kê đơn' } } } }) }, Math.max(240, kcList.length * 26));
+  const kcPart = kc.length ? dlsCard(`Đơn thuốc ngoại trú không chỉ định cận lâm sàng – tháng ${m}/${y}`,
+    `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:12px;">${[
+      dlsKpi('Số đơn không chỉ định cận lâm sàng', nf(kcTot), totKe ? `trên ${nf(totKe)} lượt được kê đơn ngoại trú` : '', 'warn'),
+      dlsKpi('Tỷ lệ đơn không chỉ định cận lâm sàng', pct(kcTot, totKe), '', 'neutral'),
+      dlsKpi('Trong đó người bệnh tái khám', pct(kcTk, kcTot), `${kcTk}/${kcTot} đơn`, 'neutral'),
+    ].join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:12px;">
+      <div>${kcChart}</div>
+      <div>${kdTable(['Bác sĩ', 'Khoa', 'Số lượt được kê đơn', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ', 'Người bệnh tái khám', 'Tỷ lệ tái khám'], kcList.map((x) => ({ cells: [escapeHtml(x.k), escapeHtml(x.khoa || ''), x.ke ? nf(x.ke) : '—', nf(x.ba), pct(x.ba, x.ke), nf(x.tk), pct(x.tk, x.ba)] })), { left: 2, maxH: 460 })}</div>
+    </div>
+    ${icdTop.length ? `<div class="text-sm font-semibold text-slate-700 mt-4 mb-2">10 chẩn đoán (ICD) có nhiều đơn không chỉ định cận lâm sàng nhất</div>${kdTable(['Chẩn đoán (ICD)', 'Số đơn'], icdTop.map(([c, n]) => ({ cells: [escapeHtml(c), nf(n)] })))}` : ''}`) : '';
+  return dnPart + kcPart;
+}
+
+// ---------- Đọc file Excel ----------
+function kdClassify(name) {
+  const n = String(name || '').trim();
+  if (/^\d{4}\b/.test(n)) return 'year';
+  if (/^nhà thuốc$/i.test(n)) return 'op';
+  if (/^đơn thuốc rv/i.test(n)) return 'ip';
+  if (/^bđ\s*\d{1,2}$/i.test(n)) return 'bodon';
+  if (/>\s*30\s*ngày/i.test(n)) return 'dainay';
+  if (/(không|ko)\s*có\s*cls/i.test(n)) return 'khongcls';
+  return null;
+}
+function kdRows(ws, maxCol) {
+  if (!ws || !ws['!ref']) return [];
+  const r = XLSX.utils.decode_range(ws['!ref']);
+  if (maxCol != null && r.e.c > maxCol) r.e.c = maxCol;
+  return XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, range: r, raw: true });
+}
+const kdNum = (v) => { if (v == null || v === '') return null; const n = typeof v === 'number' ? v : Number(String(v).replace(/[\s\u00a0,]/g, '')); return isNaN(n) ? null : n; };
+const kdTxt = (v) => String(v == null ? '' : v).replace(/\u00a0/g, ' ').trim();
+function kdParseYearSheet(ws, year) {
+  const rows = kdRows(ws, 30);
+  if (!rows.length) return [];
+  const head = rows[0].map(kdTxt);
+  const mcol = {}; head.forEach((h, i) => { const mm = h.match(/^T\s*(\d{1,2})$/i); if (mm) mcol[+mm[1]] = i; });
+  const out = []; let nhom = null, prev = null, stt = 0;
+  rows.slice(1).forEach((r) => {
+    const lb = kdTxt(r[0]);
+    if (!lb) return;
+    let chiTieu;
+    if (/^(OP|IP)\b/.test(lb)) { nhom = lb; chiTieu = ''; prev = ''; }
+    else if (!nhom) return;
+    else if (/^trừ vãng lai$/i.test(lb)) chiTieu = prev ? prev + ' (trừ vãng lai)' : 'Tổng (trừ vãng lai)';
+    else { chiTieu = lb; prev = lb; }
+    stt++;
+    Object.entries(mcol).forEach(([m, c]) => { const v = kdNum(r[c]); if (v != null) out.push({ nam: year, thang: +m, stt, nhom, chi_tieu: chiTieu, gia_tri: v }); });
+  });
+  return out;
+}
+function kdHeaderIdx(head, re, from) { for (let i = from || 0; i < head.length; i++) if (re.test(kdTxt(head[i]))) return i; return -1; }
+function kdParseWorkbook(wb, fileName) {
+  const res = { years: [], op: [], ip: [], ipKhoa: [], bodon: [], dainay: [], khongcls: [], month: null, year: null };
+  // Tháng / năm: sheet "T11.2026" → tên sheet "BĐ11" → tên file
+  wb.SheetNames.forEach((n) => { const mm = kdTxt(n).match(/^T\s*(\d{1,2})\s*[.\-/]\s*(\d{4})$/i); if (mm) { res.month = +mm[1]; res.year = +mm[2]; } });
+  if (!res.month) wb.SheetNames.forEach((n) => { const mm = kdTxt(n).match(/^BĐ\s*(\d{1,2})$/i); if (mm) res.month = +mm[1]; });
+  const fm = String(fileName || '').match(/th[aá]ng[_\s.-]*(\d{1,2})[_\s.-]+(\d{4})/i);
+  if (fm) { res.month = res.month || +fm[1]; res.year = res.year || +fm[2]; }
+  wb.SheetNames.forEach((n) => {
+    const kind = kdClassify(n), ws = wb.Sheets[n];
+    if (!kind || !ws) return;
+    if (kind === 'year') { const y = +kdTxt(n).slice(0, 4); res.years.push({ year: y, rows: kdParseYearSheet(ws, y), name: n }); return; }
+    if (kind === 'op') {
+      const rows = kdRows(ws, 7); let khoa = '';
+      rows.slice(1).forEach((r) => {
+        if (kdTxt(r[0])) khoa = kdTxt(r[0]);
+        const bs = kdTxt(r[1]);
+        if (/^grand total$/i.test(bs) && kdNum(r[2]) != null) { res.opTong = { ke_don: kdNum(r[2]), thu_phi: kdNum(r[3]), mua: kdNum(r[4]), ban: kdNum(r[5]), ln: kdNum(r[6]), bill: kdNum(r[7]) }; return; }
+        if (!bs || /grand total|tổng/i.test(bs) || kdNum(r[2]) == null) return;
+        res.op.push({ khoa, bac_si: bs, du_lieu: { ke_don: kdNum(r[2]), thu_phi: kdNum(r[3]), mua: kdNum(r[4]), ban: kdNum(r[5]), ln: kdNum(r[6]), bill: kdNum(r[7]) } });
+      });
+      return;
+    }
+    if (kind === 'ip') {
+      const rows = kdRows(ws, 30); const head = (rows[0] || []).map(kdTxt); let khoa = '';
+      rows.slice(1).forEach((r) => {
+        if (kdTxt(r[0])) khoa = kdTxt(r[0]);
+        const bs = kdTxt(r[1]);
+        if (/^grand total$/i.test(bs) && kdNum(r[2]) != null) { res.ipTong = { so_ba: kdNum(r[2]), mua: kdNum(r[3]), ban: kdNum(r[4]), ln: kdNum(r[5]), bill: kdNum(r[6]) }; return; }
+        if (!bs || /grand total|tổng/i.test(bs) || kdNum(r[2]) == null) return;
+        res.ip.push({ khoa, bac_si: bs, du_lieu: { so_ba: kdNum(r[2]), mua: kdNum(r[3]), ban: kdNum(r[4]), ln: kdNum(r[5]), bill: kdNum(r[6]) } });
+      });
+      // Bảng theo khoa: "Thu phí | Số lượng BN điều trị nội trú | Số lượng BN được kê đơn Gói ra viện"
+      const cK = kdHeaderIdx(head, /^thu phí$/i), cNt = kdHeaderIdx(head, /điều trị nội trú/i), cKd = kdHeaderIdx(head, /kê đơn gói ra viện/i);
+      if (cK >= 0 && cNt >= 0) rows.slice(1).forEach((r) => { const k = kdTxt(r[cK]); if (!k) return;
+        if (/grand total/i.test(k)) { res.ipKhoaTong = { noi_tru: kdNum(r[cNt]), ke_don_rv: cKd >= 0 ? kdNum(r[cKd]) : null }; return; } res.ipKhoa.push({ khoa: k, bac_si: null, du_lieu: { noi_tru: kdNum(r[cNt]), ke_don_rv: cKd >= 0 ? kdNum(r[cKd]) : null } }); });
+      return;
+    }
+    if (kind === 'bodon') {
+      const rows = kdRows(ws, 25); const h = (rows[0] || []).map(kdTxt);
+      const c = (re) => kdHeaderIdx(h, re);
+      const C = { don: c(/^mã đơn thuốc$/i), bs: c(/^bác sĩ kê đơn$/i), ngay: c(/^ngày kê đơn$/i), ten: c(/^tên d&c$/i), dvt: c(/^đơn vị$/i), ke: c(/^số lượng kê đơn$/i), mua: c(/^số lượng bn mua$/i), khong: c(/không mua$/i), giaBan: c(/^giá bán$/i), loai: c(/^phân loại$/i), muc: c(/thực sự bỏ đơn/i) };
+      rows.slice(1).forEach((r) => {
+        const ma = kdTxt(r[C.don]); if (!ma || !kdTxt(r[C.ten])) return;
+        const sl = kdNum(r[C.khong]) || 0, gb = kdNum(r[C.giaBan]) || 0;
+        const nv = r[C.ngay], ngay = typeof nv === 'number' ? new Date(Math.round((nv - 25569) * 86400000)).toISOString().slice(0, 10) : kdTxt(nv).slice(0, 10);
+        res.bodon.push({ khoa: null, bac_si: kdTxt(r[C.bs]), du_lieu: { ma_don: ma, ngay, ten: kdTxt(r[C.ten]), dvt: kdTxt(r[C.dvt]), sl_ke: kdNum(r[C.ke]), sl_mua: kdNum(r[C.mua]), sl_khong: sl, gia_ban: gb, tien_khong: sl * gb, loai_hang: kdTxt(r[C.loai]), muc: C.muc >= 0 ? kdTxt(r[C.muc]) : '' } });
+      });
+      return;
+    }
+    if (kind === 'dainay') {
+      const rows = kdRows(ws, 20); const h = (rows[0] || []).map(kdTxt);
+      const c = (re) => kdHeaderIdx(h, re);
+      const C = { stt: c(/^stt$/i), tien: c(/^tổng thành tiền$/i), loai: c(/^phân loại$/i), cls: c(/^chỉ định cls$/i), bs: c(/^bs chỉ định$/i), khoa: c(/^khoa\/phòng$/i), tk: c(/^tái khám$/i), icd: c(/^icd$/i), gc: c(/^ghi chú$/i) };
+      let cur = null;
+      rows.slice(1).forEach((r) => {
+        if (kdTxt(r[C.stt])) {   // dòng đầu của 1 đơn
+          cur = { khoa: kdTxt(r[C.khoa]), bac_si: kdTxt(r[C.bs]), du_lieu: { cls: kdTxt(r[C.cls]), tai_kham: kdTxt(r[C.tk]), icd: kdTxt(r[C.icd]), ghi_chu: C.gc >= 0 ? kdTxt(r[C.gc]) : '', tien: 0, so_thuoc: 0, bhyt: 0, dv: 0 } };
+          res.dainay.push(cur);
+        }
+        if (!cur || kdNum(r[C.tien]) == null) return;
+        cur.du_lieu.tien += kdNum(r[C.tien]); cur.du_lieu.so_thuoc++;
+        if (/bhyt/i.test(kdTxt(r[C.loai]))) cur.du_lieu.bhyt++; else cur.du_lieu.dv++;
+      });
+      return;
+    }
+    if (kind === 'khongcls') {
+      const rows = kdRows(ws, 40); const h = (rows[0] || []).map(kdTxt);
+      const c = (re) => kdHeaderIdx(h, re);
+      // Chỉ đọc các cột cần thiết; KHÔNG đọc/lưu tên, mã người bệnh, SĐT, địa chỉ, thẻ BHYT
+      const C = { ba: c(/^mã bệnh án$/i), bs: c(/^bs chỉ định$/i), khoa: c(/^khoa\/phòng$/i), tk: c(/^tái khám$/i), icd: c(/^icd$/i) };
+      if (C.ba < 0 || C.bs < 0) return;
+      const agg = new Map(), allBa = new Set(), allTk = new Set();
+      rows.slice(1).forEach((r) => {
+        const ba = kdTxt(r[C.ba]), bs = kdTxt(r[C.bs]); if (!ba || !bs) return;
+        const k = bs + '|' + kdTxt(r[C.khoa]);
+        if (!agg.has(k)) agg.set(k, { khoa: kdTxt(r[C.khoa]), bac_si: bs, ba: new Set(), tk: new Set(), icd: new Map() });
+        const x = agg.get(k);
+        if (!x.ba.has(ba)) { const icd = kdTxt(r[C.icd]) || '(không ghi)'; const s = x.icd.get(icd) || new Set(); s.add(ba); x.icd.set(icd, s); }
+        x.ba.add(ba); allBa.add(ba); if (/^có/i.test(kdTxt(r[C.tk]))) { x.tk.add(ba); allTk.add(ba); }
+      });
+      res.khongclsTong = { so_ba: allBa.size, tai_kham: allTk.size };
+      agg.forEach((x) => res.khongcls.push({ khoa: x.khoa, bac_si: x.bac_si, du_lieu: { so_ba: x.ba.size, tai_kham: x.tk.size, icd: Array.from(x.icd.entries()).map(([k, s]) => [k, s.size]).sort((a, b) => b[1] - a[1]).slice(0, 15) } }));
+    }
+  });
+  if (!res.year && res.years.length) res.year = Math.max(...res.years.map((y) => y.year));
+  return res;
+}
+async function handleKdImport(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const msgEl = document.getElementById('kd-import-msg');
+  const say = (ok, t) => { if (msgEl) msgEl.innerHTML = `<div class="${ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'} border rounded-md px-3 py-2 text-sm mb-3">${t}</div>`; };
+  try {
+    if (msgEl) msgEl.innerHTML = '<div class="text-sm text-slate-500 mb-3">⏳ Đang đọc file...</div>';
+    const buf = await file.arrayBuffer();
+    const names = XLSX.read(buf, { type: 'array', bookSheets: true }).SheetNames;
+    const wb = XLSX.read(buf, { type: 'array', sheets: names.filter((n) => kdClassify(n)) });
+    wb.SheetNames = names.filter((n) => kdClassify(n) || /^T\s*\d{1,2}\s*[.\-/]\s*\d{4}$/i.test(String(n).trim()));
+    const p = kdParseWorkbook(wb, file.name);
+    const hasDetail = p.op.length || p.ip.length || p.bodon.length || p.dainay.length || p.khongcls.length;
+    if (!p.years.length && !hasDetail) { say(false, 'Không nhận ra sheet nào (cần sheet năm "2026", "Nhà thuốc", "Đơn thuốc RV", "BĐ11", "Đơn thuốc >30 ngày", "Đơn thuốc ko có CLS").'); return; }
+    let y = p.year, m = p.month;
+    if (hasDetail && (!y || !m)) {
+      const ans = prompt('Không xác định được tháng/năm của số liệu chi tiết. Nhập dạng tháng/năm (VD: 11/2026):', '');
+      const mm = String(ans || '').match(/(\d{1,2})\s*\/\s*(\d{4})/);
+      if (!mm) { say(false, 'Đã huỷ import vì chưa có tháng/năm.'); return; }
+      m = +mm[1]; y = +mm[2];
+    }
+    const yearInfo = p.years.map((x) => `năm ${x.year} (sheet "${x.name}": ${new Set(x.rows.map((r) => r.thang)).size} tháng có số liệu)`).join(', ');
+    const info = `Đọc được:\n• Bảng chỉ số theo tháng: ${yearInfo || 'không có'}\n` +
+      (hasDetail ? `• Số liệu chi tiết tháng ${m}/${y}: ${p.op.length} bác sĩ ngoại trú, ${p.ip.length} bác sĩ nội trú, ${p.bodon.length} dòng bỏ đơn, ${p.dainay.length} đơn > 30 ngày, ${p.khongclsTong ? p.khongclsTong.so_ba : 0} đơn không chỉ định cận lâm sàng\n` : '') +
+      `\nSố liệu cũ của các năm/tháng này sẽ được thay bằng số liệu mới. Không lưu tên, mã, SĐT, địa chỉ, thẻ BHYT người bệnh.\nTiếp tục?`;
+    if (!confirm(info)) return;
+    if (msgEl) msgEl.innerHTML = '<div class="text-sm text-slate-500 mb-3">⏳ Đang ghi dữ liệu...</div>';
+    const ins = async (table, rows, n) => { for (let i = 0; i < rows.length; i += n) { const { error } = await sb.from(table).insert(rows.slice(i, i + n)); if (error) throw error; } };
+    for (const yr of p.years) {
+      if (!yr.rows.length) continue;
+      const { error } = await sb.from('bhyt_kd_chi_so').delete().eq('nam', yr.year); if (error) throw error;
+      await ins('bhyt_kd_chi_so', yr.rows, 500);
+    }
+    if (hasDetail) {
+      const { error } = await sb.from('bhyt_kd_chi_tiet').delete().eq('nam', y).eq('thang', m); if (error) throw error;
+      const rows = [];
+      [['op_bs', p.op], ['ip_bs', p.ip], ['ip_khoa', p.ipKhoa], ['bo_don', p.bodon], ['dai_ngay', p.dainay], ['khong_cls', p.khongcls], ['khong_cls_tong', p.khongclsTong ? [{ du_lieu: p.khongclsTong }] : []], ['op_tong', p.opTong ? [{ du_lieu: p.opTong }] : []], ['ip_khoa_tong', p.ipKhoaTong ? [{ du_lieu: p.ipKhoaTong }] : []], ['ip_tong', p.ipTong ? [{ du_lieu: p.ipTong }] : []]].forEach(([loai, arr]) => arr.forEach((x) => rows.push({ nam: y, thang: m, loai, khoa: x.khoa || null, bac_si: x.bac_si || null, du_lieu: x.du_lieu })));
+      await ins('bhyt_kd_chi_tiet', rows, 300);
+    }
+    const d = kdS();
+    const [a, b] = await Promise.all([fetchAllRows('bhyt_kd_chi_so', ['nam', 'thang', 'stt']), fetchAllRows('bhyt_kd_chi_tiet', ['nam', 'thang', 'id'])]);
+    d.ci = a || []; d.ct = b || []; d.loaded = true; d._idx = null;
+    d.year = y || d.year; d.month = m || d.month; kdPickDefaults(false);
+    renderTab();
+    const m2 = document.getElementById('kd-import-msg');
+    if (m2) m2.innerHTML = `<div class="bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md px-3 py-2 text-sm mb-3">Đã import xong${p.years.length ? ' bảng chỉ số năm ' + p.years.map((x) => x.year).join(', ') : ''}${hasDetail ? ' và số liệu chi tiết tháng ' + m + '/' + y : ''}.</div>`;
+  } catch (err) {
+    say(false, 'Lỗi khi import: ' + escapeHtml((err && err.message) || String(err)) + ' — kiểm tra đã chạy file SQL tạo bảng chưa.');
+  } finally { ev.target.value = ''; }
+}
+function attachKdEvents() {
+  const d = kdS();
+  document.querySelectorAll('[data-kd-sec]').forEach((b) => { b.onclick = () => { d.sec = b.dataset.kdSec; renderTab(); }; });
+  document.querySelectorAll('[data-kd-loai]').forEach((b) => { b.onclick = () => { d.loai = b.dataset.kdLoai; d.bsSort = 'ban'; renderTab(); }; });
+  document.querySelectorAll('[data-kd-sort]').forEach((b) => { b.onclick = () => { d.bsSort = b.dataset.kdSort; renderTab(); }; });
+  const ye = document.getElementById('kd-year'); if (ye) ye.onchange = (e) => { d.year = +e.target.value; d._idx = null; const ms = kdMonths(d.year); d.month = ms.length ? ms[ms.length - 1] : 1; renderTab(); };
+  const me = document.getElementById('kd-month'); if (me) me.onchange = (e) => { d.month = +e.target.value; renderTab(); };
+  const pk = document.getElementById('kd-pick'); if (pk) pk.onchange = (e) => { d.pick = e.target.value; renderTab(); };
+  const ib = document.getElementById('btn-kd-import'); if (ib) ib.onclick = () => document.getElementById('kd-import-file').click();
+  const f = document.getElementById('kd-import-file'); if (f) f.addEventListener('change', handleKdImport);
+}
+
+// ---------------------------------------------------------------
+// TIÊU HAO HÓA CHẤT – VẬT TƯ XÉT NGHIỆM (mục con của tab "Tra cứu xét nghiệm", cạnh "Chi phí ngoại kiểm")
+// Nguồn: file "Dashboard_TieuHao_XN_MSG-DKTK.html" (Khoa Dược – Khoa XN). Import đọc khối dữ liệu DATA trong file.
+// Bảng: bhyt_xn_th_thang (số XN, lượt lấy mẫu, sản lượng máy theo tháng) + bhyt_xn_th_gd (giao dịch xuất nhập HC-VT).
+// KHÔNG lưu cột "Mã BN/BA" và "Ghi chú" (ghi chú có thể chứa tên người bệnh).
+// ---------------------------------------------------------------
+const XTH_COLS = ['Tháng', 'Ngày', 'Loại giao dịch', 'Bên chuyển', 'Bên nhận', 'ID D&C', 'Tên D&C', 'Nhóm máy', 'Số lô', 'Số lượng', 'Đơn vị', 'Đơn giá', 'Thành tiền', 'Cờ giá', 'Giải trình (gốc)', 'Nhóm nguyên nhân', 'Nhóm quản trị', 'Kiểm soát', 'Đầu mối', 'Người tạo', 'Số dòng gốc', 'Số BN'];
+const XTH_DB = ['thang', 'ngay', 'loai_gd', 'ben_chuyen', 'ben_nhan', 'id_dc', 'ten_dc', 'nhom_may', 'so_lo', 'so_luong', 'don_vi', 'don_gia', 'thanh_tien', 'co_gia', 'giai_trinh', 'nhom_nguyen_nhan', 'nhom_quan_tri', 'kiem_soat', 'dau_moi', 'nguoi_tao', 'so_dong_goc', 'so_bn'];
+const XTH_NUM = new Set(['so_luong', 'don_gia', 'thanh_tien', 'so_dong_goc', 'so_bn']);
+const XG = { g900: '#06372A', g800: '#0A4A37', g700: '#0B6B47', g600: '#008C3F', g500: '#16A34A', g300: '#86D3A4', amber: '#E59E2D', red: '#D64545', blue: '#2F6DB5', purple: '#7B61C4', sky: '#5FB3D9', slate: '#94A3B8', teal: '#0E9F8E', mut: '#6B7A73', ink: '#14201B', ink2: '#3B4A43', line: '#E3EAE6' };
+const xNf0 = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const xNf1 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const xNf2 = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const xFmt = (x, k) => (x == null || isNaN(x) ? '–' : k === 'pct' ? xNf1.format(x * 100) + '%' : k === 'm1' ? xNf1.format(x) : k === 'm2' ? xNf2.format(x) : xNf0.format(x));
+const xStrip = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+const XTH_PT = ['Gói D&C chưa hoàn thiện', 'Gói vi sinh ngoại trú (đóng BA sớm)', 'Lỗi HIS', 'Hàng chưa nhập kho kịp'];
+const XTH_QT = [['Vận hành máy', XG.g800], ['Lấy mẫu', XG.g500], ['Thực hiện dịch vụ', XG.sky], ['Chuyên môn', XG.purple], ['Sự cố máy', XG.slate], ['Quy trình kho', XG.amber], ['Hệ thống & gói D&C', XG.red]];
+const XTH_AVG = [['Gói D&C chưa hoàn thiện / lỗi HIS / vi sinh', ['Gói D&C chưa hoàn thiện', 'Lỗi HIS', 'Gói vi sinh ngoại trú (đóng BA sớm)'], XG.red],
+  ['Hàng chưa nhập kho kịp / xuất nhầm', ['Hàng chưa nhập kho kịp', 'Xuất nhầm/điều chỉnh'], XG.amber],
+  ['Lỗi máy / máy thuê / bảo quản', ['Lỗi máy', 'Máy thuê/mượn khi sửa máy', 'Bảo quản hóa chất'], XG.slate]];
+const XTH_MACH = ['Sinh hóa', 'Miễn dịch', 'Huyết học', 'Đông máu', 'Điện giải đồ', 'HbA1c', 'Nước tiểu'];
+// Chỉ số (giữ đúng định nghĩa và ngưỡng của dashboard gốc; tên viết đầy đủ)
+const XTH_K = {
+  A01: { n: 'Tổng chi phí hóa chất – vật tư xét nghiệm', u: 'triệu đồng', k: 'm1', f: (s) => (s.goi + s.th + s.hh) / 1e6 },
+  A02: { n: 'Chi phí hóa chất – vật tư trên 1 xét nghiệm', u: 'đồng', k: 'n', t: 12500, f: (s) => (s.goi + s.th + s.hh) / s.tests },
+  C01: { n: 'Chi phí tiêu hao ngoài gói D&C', u: 'triệu đồng', k: 'm1', f: (s) => s.th / 1e6 },
+  C02: { n: 'Tỷ lệ tiêu hao ngoài gói D&C', u: '', k: 'pct', t: 0.30, f: (s) => s.th / (s.goi + s.th) },
+  A07: { n: 'Tỷ lệ tiêu hao tránh được', u: '', k: 'pct', t: 0.05, f: (s) => s.avoid / s.th },
+  C05: { n: 'Tiêu hao cốt lõi trên 1.000 xét nghiệm', u: 'triệu đồng', k: 'm2', t: 3.0, f: (s) => s.core / s.tests * 1000 / 1e6 },
+  A04: { n: 'Hiệu suất sử dụng hóa chất – Sinh hóa', u: '', k: 'pct', t: 0.94, hib: 1, f: (s) => xthEff(s, 'Sinh hóa') },
+  A05: { n: 'Hiệu suất sử dụng hóa chất – Miễn dịch', u: '', k: 'pct', t: 0.88, hib: 1, f: (s) => xthEff(s, 'Miễn dịch') },
+  A06: { n: 'Chi phí chuẩn máy (QC + calib) trên 1 xét nghiệm', u: 'đồng', k: 'n', t: 1100, f: (s) => (s.std['Chuẩn máy (QC/Calib)'] || 0) / s.tests },
+  B02: { n: 'Số test QC/calib trên 100 test người bệnh – Miễn dịch', u: 'test', k: 'm1', t: 12, f: (s) => { const e = s.eff['Miễn dịch']; return e && e.b ? e.q / e.b * 100 : null; } },
+  A08: { n: 'Vật tư lấy mẫu trên 1 lượt lấy mẫu', u: 'đồng', k: 'n', t: 3200, f: (s) => (s.std['Tiêu hao lấy máu'] || 0) / s.bn },
+  B12: { n: 'Số lần chạy lại mẫu trên 1.000 xét nghiệm', u: 'lượt', k: 'm2', t: 1.5, f: (s) => (s.stdN['Chạy lại mẫu'] || 0) / s.tests * 1000 },
+  C03: { n: 'Tiêu hao do gói D&C chưa hoàn thiện / lỗi HIS', u: 'triệu đồng', k: 'm1', t: 0, f: (s) => (s.qt['Hệ thống & gói D&C'] || 0) / 1e6 },
+  C04: { n: 'Hàng chưa nhập kho kịp + xuất nhầm', u: 'triệu đồng', k: 'm1', t: 0, f: (s) => (s.qt['Quy trình kho'] || 0) / 1e6 },
+  B17: { n: 'Linh kiện máy (đèn halogen)', u: 'triệu đồng', k: 'm1', f: (s) => (s.std['Linh kiện máy (đèn halogen)'] || 0) / 1e6 },
+  C08: { n: 'Hủy hư hỏng (khối hồng cầu)', u: 'triệu đồng', k: 'm1', t: 1, perMonth: 1, f: (s) => s.hh / 1e6 },
+};
+function xthEff(s, m) { const e = s.eff[m]; if (!e || !e.b) return null; return e.b / (e.b + e.q + e.r + e.l); }
+function xthStatus(code, x, nm) {
+  const k = XTH_K[code]; if (x == null || k.t == null) return ['Theo dõi', 'na'];
+  let t = k.t; if (k.perMonth) t = t * nm;
+  if (k.hib) return x >= t ? ['Đạt', 'ok'] : x >= t * 0.97 ? ['Theo dõi', 'warn'] : ['Chưa đạt', 'bad'];
+  return x <= t ? ['Đạt', 'ok'] : (t > 0 && x <= t * 1.1) ? ['Theo dõi', 'warn'] : ['Chưa đạt', 'bad'];
+}
+
+function xthS() {
+  if (!state.xth) state.xth = { loaded: false, loading: false, months: [], rows: [], sel: [], view: 'dash', f: {}, q: '', sortCol: null, sortDir: 1, page: 0, _A: null };
+  return state.xth;
+}
+function ensureXthLoaded() {
+  const d = xthS();
+  if (d.loaded || d.loading) return;
+  d.loading = true;
+  Promise.all([fetchAllRows('bhyt_xn_th_thang', ['thang']), fetchAllRows('bhyt_xn_th_gd', ['thang', 'id'])]).then(([a, b]) => {
+    d.months = (a || []).sort((x, y) => x.thang.localeCompare(y.thang)); d.rows = b || []; d.loaded = true; d.loading = false; d._A = null;
+    if (!d.sel.length && d.months.length) d.sel = [d.months[d.months.length - 1].thang];
+    renderTab();
+  });
+}
+// Tổng hợp theo tháng (giống dashboard gốc)
+function xthBlank() { return { goi: 0, th: 0, hh: 0, avoid: 0, core: 0, qt: {}, std: {}, stdN: {}, items: {}, mach: {}, eff: {}, tests: 0, bn: 0, days: 0, vol: {} }; }
+function xthMonthAgg() {
+  const d = xthS();
+  if (d._A) return d._A;
+  const A = {};
+  d.months.forEach((m) => { A[m.thang] = xthBlank(); });
+  d.rows.forEach((r) => {
+    const a = A[r.thang]; if (!a) return;
+    const loai = r.loai_gd, val = +r.thanh_tien || 0, may = r.nhom_may, std = r.nhom_nguyen_nhan || '', dv = r.don_vi, sl = +r.so_luong || 0;
+    if (loai === 'Xuất gói D&C (theo BN)') {
+      a.goi += val;
+      if (dv === 'test' && (may === 'Sinh hóa' || may === 'Miễn dịch')) { a.eff[may] = a.eff[may] || { b: 0, q: 0, r: 0, l: 0 }; a.eff[may].b += sl; }
+    } else if (loai === 'Xuất hủy hư hỏng') a.hh += val;
+    else if (loai === 'Xuất tiêu hao khoa phòng') {
+      a.th += val; const qt = r.nhom_quan_tri || ''; a.qt[qt] = (a.qt[qt] || 0) + val;
+      a.std[std] = (a.std[std] || 0) + val; a.stdN[std] = (a.stdN[std] || 0) + 1;
+      if (r.kiem_soat === 'Tránh được') a.avoid += val; else a.core += val;
+      const nm = r.ten_dc || ''; a.items[nm] = (a.items[nm] || 0) + val;
+      if (std === 'Chuẩn máy (QC/Calib)' || std === 'Rửa máy') { a.mach[may] = a.mach[may] || { q: 0, w: 0 }; a.mach[may][std === 'Rửa máy' ? 'w' : 'q'] += val; }
+      if (dv === 'test' && (may === 'Sinh hóa' || may === 'Miễn dịch')) {
+        const e = a.eff[may] = a.eff[may] || { b: 0, q: 0, r: 0, l: 0 };
+        if (XTH_PT.includes(std)) e.b += sl; else if (std === 'Chuẩn máy (QC/Calib)') e.q += sl; else if (std === 'Chạy lại mẫu') e.r += sl; else if (std === 'Lỗi máy' || std === 'Bảo quản hóa chất') e.l += sl;
+      }
+    }
+  });
+  d.months.forEach((m) => { const a = A[m.thang]; a.tests = +m.so_xn || 0; a.bn = +m.so_luot || 0; a.days = +m.so_ngay || 0; const v = m.san_luong || {}; XTH_MACH.forEach((x) => { a.vol[x] = +v[x] || 0; }); });
+  d._A = A;
+  return A;
+}
+function xthAgg(keys) {
+  const A = xthMonthAgg(), s = xthBlank(); s.machVol = {};
+  keys.forEach((k) => {
+    const a = A[k]; if (!a) return;
+    s.goi += a.goi; s.th += a.th; s.hh += a.hh; s.avoid += a.avoid; s.core += a.core; s.tests += a.tests; s.bn += a.bn; s.days += a.days;
+    ['qt', 'std', 'stdN', 'items'].forEach((f) => { Object.entries(a[f]).forEach(([x, v]) => { s[f][x] = (s[f][x] || 0) + v; }); });
+    Object.entries(a.eff).forEach(([x, v]) => { const e = s.eff[x] = s.eff[x] || { b: 0, q: 0, r: 0, l: 0 }; e.b += v.b; e.q += v.q; e.r += v.r; e.l += v.l; });
+    XTH_MACH.forEach((x) => { const vol = a.vol[x]; if (vol > 0) { const mm = a.mach[x] || { q: 0, w: 0 }; const t = s.machVol[x] = s.machVol[x] || { q: 0, w: 0, v: 0 }; t.q += mm.q; t.w += mm.w; t.v += vol; } });
+  });
+  return s;
+}
+const xthShort = (k) => 'T' + (+String(k).slice(5)) + '/' + String(k).slice(0, 4);
+const xthShortM = (k) => 'T' + (+String(k).slice(5));
+function xthPeriodLabel() {
+  const d = xthS(), keys = xthSelKeys();
+  if (keys.length === d.months.length && keys.length > 1) return 'cả kỳ ' + xthShortM(keys[0]) + '–' + xthShort(keys[keys.length - 1]);
+  if (keys.length === 1) return 'tháng ' + xthShort(keys[0]).slice(1);
+  return keys.map(xthShortM).join(', ') + '/' + String(keys[keys.length - 1] || '').slice(0, 4);
+}
+function xthSelKeys() { const d = xthS(); return d.months.map((m) => m.thang).filter((k) => d.sel.includes(k)); }
+
+// ---------- Biểu đồ SVG (giữ kiểu dashboard gốc) ----------
+function xthNiceMax(m) { if (m <= 0) return 1; const e = Math.pow(10, Math.floor(Math.log10(m))); const f = m / e; for (const s of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (f <= s) return s * e; return 10 * e; }
+function xthStack(series, opts) {
+  const d = xthS(), M = d.months;
+  const w = 620, h = 300, pl = 46, pr = 14, pt = 18, pb = opts.line ? 62 : 40, pw = w - pl - pr, ph = h - pt - pb, n = M.length;
+  const tot = M.map((m, i) => series.reduce((a, s) => a + Math.max(s.v[i], 0), 0)); const ym = xthNiceMax(Math.max(...tot, 0) * 1.12);
+  let o = `<svg viewBox="0 0 ${w} ${h}" width="100%">`;
+  for (let k = 0; k <= 4; k++) { const y = pt + ph - ph * k / 4; o += `<line x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}" stroke="${XG.line}"/><text x="${pl - 6}" y="${y + 4}" font-size="10.5" fill="${XG.mut}" text-anchor="end">${xNf0.format(ym * k / 4)}</text>`; }
+  const bw = pw / n * 0.56;
+  M.forEach((m, i) => {
+    const cx = pl + pw * (i + 0.5) / n; let y0 = pt + ph; const on = d.sel.includes(m.thang); const op = on ? 1 : 0.28;
+    if (on) o += `<rect x="${cx - pw / n / 2 + 4}" y="${pt - 6}" width="${pw / n - 8}" height="${ph + 6}" rx="10" fill="#F1FAF4"/>`;
+    series.forEach((s) => { const v = Math.max(s.v[i], 0), hh = ph * v / ym; o += `<rect x="${cx - bw / 2}" y="${y0 - hh}" width="${bw}" height="${hh}" fill="${s.c}" opacity="${op}" rx="${hh > 4 ? 2 : 0}"><title>${escapeHtml(s.n)}: ${xNf1.format(s.v[i])} triệu đồng</title></rect>`; y0 -= hh; });
+    o += `<text x="${cx}" y="${y0 - 6}" font-size="11.5" font-weight="700" fill="${on ? XG.ink : XG.mut}" text-anchor="middle">${xNf0.format(tot[i])}</text>`;
+    o += `<text x="${cx}" y="${pt + ph + 17}" font-size="12" font-weight="${on ? 700 : 400}" fill="${on ? XG.g700 : XG.mut}" text-anchor="middle">${xthShortM(m.thang)}</text>`;
+    if (opts.line) { const v = opts.line.v[i]; o += `<rect x="${cx - 21}" y="${pt + ph + 26}" width="42" height="18" rx="9" fill="${opts.line.c}" opacity="${on ? 1 : 0.4}"/><text x="${cx}" y="${pt + ph + 39}" font-size="10.5" font-weight="700" fill="#fff" text-anchor="middle">${v == null || isNaN(v) ? '–' : Math.round(v * 100) + '%'}</text>`; }
+  });
+  o += '</svg>';
+  o += `<div class="xth-legend">${series.map((s) => `<span><i style="background:${s.c}"></i>${escapeHtml(s.n)}</span>`).join('')}${opts.line ? `<span><i style="background:${opts.line.c};border-radius:6px"></i>${escapeHtml(opts.line.n)}</span>` : ''}</div>`;
+  return o;
+}
+function xthDonut(items) {
+  const tot = items.reduce((a, x) => a + Math.max(x.v, 0), 0); let a0 = -Math.PI / 2; const R = 86, r = 54, cx = 100, cy = 100;
+  let o = '<svg viewBox="0 0 200 200" width="210" style="flex:none">';
+  items.forEach((x) => {
+    const v = Math.max(x.v, 0); if (!v) return; const a1 = a0 + 2 * Math.PI * v / tot; const lg = a1 - a0 > Math.PI ? 1 : 0;
+    const p = (ang, rad) => [cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)]; const [x0, y0] = p(a0, R), [x1, y1] = p(a1, R), [x2, y2] = p(a1, r), [x3, y3] = p(a0, r);
+    o += `<path d="M${x0},${y0} A${R},${R} 0 ${lg} 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 ${lg} 0 ${x3},${y3}Z" fill="${x.c}" stroke="#fff" stroke-width="2"><title>${escapeHtml(x.n)}</title></path>`; a0 = a1;
+  });
+  o += `<text x="100" y="96" text-anchor="middle" font-size="22" font-weight="700" fill="${XG.g800}">${xNf1.format(tot / 1e6)}</text><text x="100" y="116" text-anchor="middle" font-size="11" fill="${XG.mut}">triệu đồng ngoài gói</text></svg>`;
+  const l = items.map((x) => `<div><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${x.c};margin-right:6px"></i>${escapeHtml(x.n)}</span><b>${xNf1.format(x.v / 1e6)} · ${tot ? Math.round(Math.max(x.v, 0) / tot * 100) : 0}%</b></div>`).join('');
+  return `<div class="xth-donut">${o}<div class="xth-dl">${l}</div></div>`;
+}
+function xthHbar(items, unit, lw, fmtf) {
+  lw = lw || 250; fmtf = fmtf || ((v) => xNf0.format(v));
+  const w = 620, rh = 28, h = items.length * rh + 10; const mx = Math.max(...items.map((x) => x.v), 1) * 1.18;
+  let o = `<svg viewBox="0 0 ${w} ${h}" width="100%">`;
+  items.forEach((x, i) => {
+    const y = 5 + i * rh, bw = (w - lw - 80) * Math.max(x.v, 0) / mx;
+    o += `<text x="${lw - 10}" y="${y + rh / 2 + 4}" font-size="11.5" fill="${XG.ink}" text-anchor="end">${escapeHtml(x.n.length > 40 ? x.n.slice(0, 39) + '…' : x.n)}<title>${escapeHtml(x.n)}</title></text>`;
+    o += `<rect x="${lw}" y="${y + 5}" width="${Math.max(bw, 1.5)}" height="${rh - 11}" rx="4" fill="${x.c}"/>`;
+    o += `<text x="${lw + bw + 7}" y="${y + rh / 2 + 4}" font-size="11" font-weight="700" fill="${XG.ink2}">${fmtf(x.v)}${unit}</text>`;
+  });
+  return o + '</svg>';
+}
+function xthLine(series) {
+  const d = xthS(), M = d.months;
+  const w = 620, h = 270, pl = 46, pr = 14, pt = 22, pb = 34, pw = w - pl - pr, ph = h - pt - pb, n = M.length;
+  const allV = series.flatMap((s) => s.v.filter((v) => v != null));
+  const y0 = Math.min(0.8, Math.floor((Math.min(...allV, 0.8) - 0.02) * 20) / 20), y1 = 1.0; const Y = (v) => pt + ph - ph * (v - y0) / (y1 - y0);
+  let o = `<svg viewBox="0 0 ${w} ${h}" width="100%">`;
+  for (let k = 0; k <= 4; k++) { const v = y0 + (y1 - y0) * k / 4, y = Y(v); o += `<line x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}" stroke="${XG.line}"/><text x="${pl - 6}" y="${y + 4}" font-size="10.5" fill="${XG.mut}" text-anchor="end">${Math.round(v * 100)}%</text>`; }
+  M.forEach((m, i) => { const cx = pl + pw * (i + 0.5) / n, on = d.sel.includes(m.thang); if (on) o += `<rect x="${cx - pw / n / 2 + 4}" y="${pt - 8}" width="${pw / n - 8}" height="${ph + 8}" rx="10" fill="#F1FAF4"/>`; o += `<text x="${cx}" y="${pt + ph + 18}" font-size="12" font-weight="${on ? 700 : 400}" fill="${on ? XG.g700 : XG.mut}" text-anchor="middle">${xthShortM(m.thang)}</text>`; });
+  series.forEach((s) => {
+    const y = Y(s.t); o += `<line x1="${pl}" x2="${w - pr}" y1="${y}" y2="${y}" stroke="${s.c}" stroke-dasharray="5 4" opacity=".6"/><text x="${w - pr - 4}" y="${y + 13}" font-size="10" fill="${s.c}" text-anchor="end">Ngưỡng ${Math.round(s.t * 100)}%</text>`;
+    const pts = s.v.map((v, i) => (v == null ? null : [pl + pw * (i + 0.5) / n, Y(v)]));
+    o += `<polyline points="${pts.filter(Boolean).map((p) => p.join(',')).join(' ')}" fill="none" stroke="${s.c}" stroke-width="2.8" stroke-linejoin="round"/>`;
+    pts.forEach((p, i) => { if (!p) return; o += `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="${s.c}" stroke="#fff" stroke-width="2"/><text x="${p[0]}" y="${p[1] + (s.below ? 18 : -10)}" font-size="10.5" font-weight="700" fill="${s.c}" text-anchor="middle">${xNf1.format(s.v[i] * 100)}%</text>`; });
+  });
+  return o + `</svg><div class="xth-legend">${series.map((s) => `<span><i style="background:${s.c}"></i>${s.n}</span>`).join('')}</div>`;
+}
+
+// ---------- Giao diện ----------
+const XTH_CSS = `<style>
+.xth .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.xth .kpi{background:#fff;border:1px solid #E3EAE6;border-radius:14px;padding:14px 16px;position:relative;overflow:hidden}
+.xth .kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c,#008C3F)}
+.xth .kpi .t{font-size:11px;color:#6B7A73;text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.xth .kpi .v{font-size:24px;font-weight:700;color:#0A4A37;margin-top:4px;white-space:nowrap}
+.xth .kpi .v small{font-size:12px;color:#3B4A43;font-weight:600;margin-left:3px}
+.xth .kpi .d{font-size:12px;font-weight:700;margin-top:2px}.xth .kpi .s{font-size:11.5px;color:#6B7A73}
+.xth .badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 9px;border-radius:999px;margin-left:4px}
+.xth .b-ok{background:#E3F4E8;color:#0B6B47}.xth .b-warn{background:#FFF4DE;color:#9A6200}.xth .b-bad{background:#FDE8E8;color:#B42318}.xth .b-na{background:#EEF2F0;color:#6B7A73}
+.xth .sec{display:flex;align-items:center;gap:12px;margin:22px 0 10px;font-size:12.5px;font-weight:800;letter-spacing:1px;color:#0B6B47;text-transform:uppercase}
+.xth .sec:after{content:"";flex:1;height:1px;background:#CFE3D7}
+.xth .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:14px}
+.xth .panel{background:#fff;border:1px solid #E3EAE6;border-radius:14px;padding:16px 18px}
+.xth .panel h3{margin:0;font-size:15px;font-weight:600;color:#14201B}
+.xth .panel .sub{font-size:12px;color:#6B7A73;margin:2px 0 8px}
+.xth-legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:#3B4A43;margin-top:6px}
+.xth-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.xth-donut{display:flex;gap:18px;align-items:center;flex-wrap:wrap}.xth-dl{flex:1;font-size:12.5px;min-width:220px}
+.xth-dl div{display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px dashed #E3EAE6}
+.xth .tbl{width:100%;border-collapse:collapse;font-size:12.5px}
+.xth .tbl th{background:#F3FAF6;color:#3B4A43;font-size:11px;text-transform:uppercase;text-align:right;padding:8px 9px;border-bottom:1px solid #E3EAE6;position:sticky;top:0;z-index:1;white-space:nowrap}
+.xth .tbl th.l,.xth .tbl td.l{text-align:left}
+.xth .tbl td{padding:7px 9px;border-bottom:1px solid #E3EAE6;text-align:right}
+.xth .tbl td.cur{font-weight:700;background:#F7FBF8}.xth .tbl .u{color:#6B7A73;font-size:11px}
+.xth .ins{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:10px 0;border-bottom:1px dashed #E3EAE6}.xth .ins:last-child{border:0}
+.xth .tag{color:#fff;font-size:11.5px;font-weight:700;border-radius:8px;padding:5px 8px;text-align:center;align-self:start}
+.xth .mbtn{cursor:pointer;padding:6px 12px;border-radius:9px;background:#F3FAF6;border:1px solid #E3EAE6;font-weight:600;color:#3B4A43;font-size:13px}
+.xth .mbtn.on{background:#0B6B47;border-color:#0B6B47;color:#fff}.xth .mbtn.q{background:#fff;color:#0B6B47;border-style:dashed}
+.xth .ltag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:6px;background:#E7F5EC;color:#0B6B47;font-weight:600}
+.xth .ltag.r{background:#FDE8E8;color:#B42318}.xth .ltag.a{background:#FFF4DE;color:#9A6200}.xth .ltag.s{background:#EEF2F0;color:#3B4A43}
+.xth .tscroll{max-height:620px;overflow:auto;border:1px solid #E3EAE6;border-radius:10px}.xth .tscroll th{cursor:pointer}.xth .tscroll td{white-space:nowrap}.xth .tscroll td.wrap{white-space:normal;min-width:220px}
+.xth .pill{display:inline-block;background:#E7F5EC;border:1px solid #CFE3D7;padding:0 7px;border-radius:7px;font-weight:700;white-space:nowrap}
+.xth .pill.warn{background:#FFF4DE;border-color:#F5D9A3}.xth .pill.bad{background:#FDE8E8;border-color:#F5B5B5}
+</style>`;
+function xthKcard(code, title, sub, color) {
+  const d = xthS(), keys = xthSelKeys(), A = xthMonthAgg(), s = xthAgg(keys), k = XTH_K[code], x = k.f(s);
+  let dd = '';
+  if (keys.length === 1) {
+    const i = d.months.findIndex((m) => m.thang === keys[0]);
+    if (i > 0) { const p = k.f(A[d.months[i - 1].thang]); if (p && x != null) { const r = x / p - 1; const good = k.hib ? r > 0 : r < 0; dd = `<div class="d" style="color:${good ? XG.g600 : XG.red}">${r > 0 ? '▲' : '▼'} ${xNf1.format(Math.abs(r) * 100)}% so với ${xthShortM(d.months[i - 1].thang)}</div>`; } }
+  } else {
+    const avg = keys.map((kk) => k.f(A[kk])).filter((v) => v != null);
+    if (avg.length) dd = `<div class="d" style="color:${XG.ink2}">${keys.length} tháng · bình quân/tháng ${xFmt(code === 'A01' ? x / keys.length : avg.reduce((a, b) => a + b, 0) / avg.length, k.k)}</div>`;
+  }
+  const st = xthStatus(code, x, keys.length);
+  return `<div class="kpi" style="--c:${color}"><div class="t">${title}</div><div class="v">${xFmt(x, k.k)}<small>${k.u}</small></div>${dd}<div class="s">${sub} <span class="badge b-${st[1]}">${st[0]}</span></div></div>`;
+}
+function xthHTML() {
+  const d = xthS(), canEdit = state.role === 'editor';
+  if (d.loading || !d.loaded) return '<div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Đang tải dữ liệu tiêu hao xét nghiệm...</div>';
+  const imp = canEdit ? `<span style="margin-left:auto;"><input type="file" id="xth-import-file" accept=".html,.htm" class="hidden" /><button id="btn-xth-import" class="border border-slate-300 text-slate-700 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-50">Import file dashboard tiêu hao (.html)</button></span>` : '';
+  if (!d.months.length) return `${XTH_CSS}<div class="xth"><div class="flex mb-3">${imp}</div><div id="xth-import-msg"></div><div class="text-sm text-slate-400 py-10 text-center bg-white border border-slate-200 rounded-lg">Chưa có dữ liệu.${canEdit ? ' Bấm "Import file dashboard tiêu hao" và chọn file Dashboard_TieuHao_XN_MSG-DKTK.html.' : ''}</div></div>`;
+  if (!xthSelKeys().length) d.sel = [d.months[d.months.length - 1].thang];
+  const keys = xthSelKeys(), s = xthAgg(keys);
+  const mbtns = d.months.map((m) => `<button class="mbtn ${d.sel.includes(m.thang) ? 'on' : ''}" data-xth-m="${m.thang}">${xthShort(m.thang)}</button>`).join('');
+  const bar = `<div class="flex items-center gap-3 flex-wrap mb-3 bg-white border border-slate-200 rounded-lg p-3">
+      <span class="text-xs font-semibold text-slate-500 uppercase">Kỳ phân tích</span>${mbtns}
+      <button class="mbtn q" data-xth-q="last">Tháng gần nhất</button><button class="mbtn q" data-xth-q="all">Cả kỳ</button>
+      <span class="text-xs text-slate-500">Đang xem: ${xthPeriodLabel()} · ${xNf0.format(s.tests)} xét nghiệm · ${xNf0.format(s.bn)} lượt lấy mẫu · bấm nhiều tháng để cộng gộp</span>${imp}
+    </div><div id="xth-import-msg"></div>
+    <div class="flex text-sm rounded-md border border-slate-300 overflow-hidden mb-4 w-fit">${[['dash', 'Dashboard'], ['master', 'Dữ liệu giao dịch']].map(([k, lb]) => `<button data-xth-view="${k}" class="px-4 py-1.5 ${d.view === k ? 'bg-brand-900 text-white' : 'bg-white text-slate-600'}">${lb}</button>`).join('')}</div>`;
+  return XTH_CSS + `<div class="xth">${bar}${d.view === 'master' ? xthMasterHTML() : xthDashHTML(keys, s)}</div>`;
+}
+function xthDashHTML(keys, s) {
+  const d = xthS(), A = xthMonthAgg(), M = d.months;
+  const tot = (s.goi + s.th + s.hh) / 1e6, pct = s.th / (s.goi + s.th), av = s.avoid / s.th, emd = xthEff(s, 'Miễn dịch');
+  const topAv = XTH_AVG.map(([n, ps]) => [n, ps.reduce((a, p) => a + (s.std[p] || 0), 0)]).sort((a, b) => b[1] - a[1])[0];
+  const lead = `Trong ${xthPeriodLabel()}, chi phí hóa chất – vật tư xét nghiệm là <span class="pill">${xNf1.format(tot)} triệu đồng</span> (<span class="pill">${xNf0.format((s.goi + s.th + s.hh) / s.tests)} đồng/xét nghiệm</span>). Tiêu hao ngoài gói D&C chiếm <span class="pill ${pct > 0.3 ? 'warn' : ''}">${xNf1.format(pct * 100)}%</span> so với ngưỡng 30%; trong đó <span class="pill ${av > 0.05 ? 'bad' : ''}">${xNf1.format(av * 100)}% tránh được</span>${topAv && topAv[1] ? `, lớn nhất là nhóm "${escapeHtml(topAv[0])}" (${xNf1.format(topAv[1] / 1e6)} triệu đồng)` : ''}. Hiệu suất hóa chất miễn dịch <span class="pill ${emd != null && emd < 0.88 ? 'warn' : ''}">${xFmt(emd, 'pct')}</span>.`;
+  const kpis = [
+    xthKcard('A01', 'Tổng chi phí hóa chất – vật tư', `Gói D&C ${xNf1.format(s.goi / 1e6)} · ngoài gói ${xNf1.format(s.th / 1e6)}`, XG.g700),
+    xthKcard('A02', 'Chi phí trên 1 xét nghiệm', 'Ngưỡng ≤ 12.500 đồng', XG.g600),
+    xthKcard('C02', 'Tỷ lệ tiêu hao ngoài gói D&C', 'Ngưỡng ≤ 30%', XG.amber),
+    xthKcard('A07', 'Tiêu hao tránh được', `${xNf1.format(s.avoid / 1e6)} triệu đồng · mục tiêu ≤ 5%`, XG.red),
+    xthKcard('A05', 'Hiệu suất hóa chất miễn dịch', `Sinh hóa ${xFmt(xthEff(s, 'Sinh hóa'), 'pct')} · ngưỡng 88%`, XG.teal),
+    xthKcard('A08', 'Vật tư lấy mẫu trên 1 lượt', 'Ngưỡng ≤ 3.200 đồng', XG.blue)].join('');
+  const ser = (k) => M.map((m) => A[m.thang][k] / 1e6);
+  const c1 = xthStack([{ n: 'Xuất theo gói D&C', v: ser('goi'), c: XG.g800 }, { n: 'Tiêu hao ngoài gói', v: ser('th'), c: XG.g300 }, { n: 'Hủy hư hỏng', v: ser('hh'), c: XG.red }], { line: { n: 'Tỷ lệ tiêu hao ngoài gói', v: M.map((m) => A[m.thang].th / (A[m.thang].goi + A[m.thang].th)), c: XG.amber } });
+  const c2 = xthDonut(XTH_QT.map(([n, c]) => ({ n, v: s.qt[n] || 0, c })));
+  const c3 = xthStack(XTH_AVG.map(([n, ps, c]) => ({ n, v: M.map((m) => ps.reduce((a, p) => a + (A[m.thang].std[p] || 0), 0) / 1e6), c })), { line: { n: 'Tỷ lệ trên tổng tiêu hao', v: M.map((m) => A[m.thang].avoid / A[m.thang].th), c: XG.g800 } });
+  const top = Object.entries(s.items).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  const t3 = top.slice(0, 3).reduce((a, x) => a + x[1], 0);
+  const c4 = xthHbar(top.map(([n, v], i) => ({ n, v: v / 1e6, c: i < 3 ? XG.g800 : XG.g500 })), ' tr', 270, (v) => xNf1.format(v));
+  const c5 = xthLine([{ n: 'Sinh hóa', v: M.map((m) => xthEff(A[m.thang], 'Sinh hóa')), c: XG.g700, t: 0.94 }, { n: 'Miễn dịch', v: M.map((m) => xthEff(A[m.thang], 'Miễn dịch')), c: XG.amber, t: 0.88, below: 1 }]);
+  const mi = XTH_MACH.filter((x) => s.machVol[x] && s.machVol[x].v > 0).map((x) => { const t = s.machVol[x]; return { n: x, v: (t.q + t.w) / t.v }; }).sort((a, b) => b.v - a.v);
+  mi.forEach((x) => { x.c = x.v > 5000 ? XG.red : x.v > 2500 ? XG.amber : XG.g500; });
+  const miss = XTH_MACH.filter((x) => !(s.machVol[x] && s.machVol[x].v > 0));
+  const c6 = (mi.length ? xthHbar(mi, ' đ', 120) : '') + (miss.length ? `<div class="text-xs text-slate-500">Chưa có sản lượng máy trong kỳ chọn: ${miss.join(', ')}.</div>` : '');
+  const order = ['A01', 'A02', 'C01', 'C02', 'A07', 'C05', 'A04', 'A05', 'A06', 'B02', 'A08', 'B12', 'C03', 'C04', 'B17', 'C08'];
+  const ktable = `<thead><tr><th class="l">Chỉ số</th>${M.map((m) => `<th style="${d.sel.includes(m.thang) ? 'color:#0B6B47' : ''}">${xthShortM(m.thang)}</th>`).join('')}<th style="background:#E3F4E8;color:#0A4A37">Kỳ chọn</th><th>Ngưỡng</th><th>Đánh giá</th></tr></thead><tbody>` +
+    order.map((c) => { const k = XTH_K[c], x = k.f(s), st = xthStatus(c, x, keys.length); const t = k.t == null ? '–' : xFmt(k.perMonth ? k.t * keys.length : k.t, k.k);
+      return `<tr><td class="l">${k.n} ${k.u ? `<span class="u">(${k.u})</span>` : ''}${k.hib ? ' <span class="u">▲ càng cao càng tốt</span>' : ''}</td>${M.map((m) => `<td style="${d.sel.includes(m.thang) ? '' : 'color:#9AA8A1'}">${xFmt(k.f(A[m.thang]), k.k)}</td>`).join('')}<td class="cur">${xFmt(x, k.k)}</td><td>${t}</td><td><span class="badge b-${st[1]}">${st[0]}</span></td></tr>`; }).join('') + '</tbody>';
+  const ins = [];
+  ins.push(['Chi phí', XG.g700, `Tổng chi phí hóa chất – vật tư ${xthPeriodLabel()}: <b>${xNf1.format(tot)} triệu đồng</b> (gói D&C ${xNf1.format(s.goi / 1e6)}, ngoài gói ${xNf1.format(s.th / 1e6)}, hủy ${xNf1.format(s.hh / 1e6)}). Chi phí trên 1 xét nghiệm <b>${xNf0.format((s.goi + s.th + s.hh) / s.tests)} đồng</b> (${(s.goi + s.th + s.hh) / s.tests <= 12500 ? 'đạt' : 'vượt'} ngưỡng 12.500 đồng). Tiêu hao cốt lõi <b>${xNf2.format(s.core / s.tests * 1000 / 1e6)} triệu đồng / 1.000 xét nghiệm</b>.`]);
+  ins.push(['Hệ thống & gói D&C', XG.red, `Tiêu hao tránh được <b>${xNf1.format(s.avoid / 1e6)} triệu đồng (${xNf1.format(av * 100)}% tổng tiêu hao)</b>: ${XTH_AVG.map(([n, ps]) => `${n.toLowerCase()} ${xNf1.format(ps.reduce((a, p) => a + (s.std[p] || 0), 0) / 1e6)} triệu đồng`).join('; ')}. ${av > 0.05 ? 'Cần hoàn thiện gói D&C trước khi mở máy/dịch vụ mới và xử lý hàng chưa nhập kho kịp.' : 'Trong mức kiểm soát.'}`]);
+  const md = s.machVol['Miễn dịch'];
+  ins.push(['Vận hành máy', XG.amber, `Hiệu suất hóa chất sinh hóa <b>${xFmt(xthEff(s, 'Sinh hóa'), 'pct')}</b>, miễn dịch <b>${xFmt(emd, 'pct')}</b> (ngưỡng 94% / 88%). Miễn dịch dùng <b>${xFmt(XTH_K.B02.f(s), 'm1')} test QC/calib trên 100 test người bệnh</b>${md ? `; chi phí QC + rửa máy khoảng <b>${xNf0.format((md.q + md.w) / md.v)} đồng/test</b>` : ''}.`]);
+  const lm = XTH_K.A08.f(s), rr = XTH_K.B12.f(s);
+  ins.push(['Lấy mẫu & khác', XG.blue, `Vật tư lấy mẫu <b>${xNf0.format(lm)} đồng/lượt</b> (${lm <= 3200 ? 'đạt' : 'vượt'} ngưỡng 3.200 đồng). Chạy lại mẫu ${xNf2.format(rr)} lượt / 1.000 xét nghiệm. Đèn halogen máy sinh hóa ${xNf1.format((s.std['Linh kiện máy (đèn halogen)'] || 0) / 1e6)} triệu đồng. Hủy hư hỏng ${xNf1.format(s.hh / 1e6)} triệu đồng.`]);
+  return `<div class="panel mb-4" style="font-size:14px;line-height:1.7;">${lead}</div>
+    <div class="kpis">${kpis}</div>
+    <div class="sec">1 · Chi phí và cơ cấu tiêu hao</div>
+    <div class="grid2"><div class="panel"><h3>Chi phí hóa chất – vật tư xét nghiệm theo tháng</h3><div class="sub">Triệu đồng · cột đậm = tháng trong kỳ chọn · nhãn cam = tỷ lệ tiêu hao ngoài gói</div>${c1}</div>
+      <div class="panel"><h3>Cơ cấu tiêu hao ngoài gói – kỳ chọn</h3><div class="sub">Theo nhóm quản trị · đỏ = hệ thống và gói D&C (cần đưa về 0)</div>${c2}</div></div>
+    <div class="grid2" style="margin-top:14px"><div class="panel"><h3>Tiêu hao tránh được theo tháng</h3><div class="sub">Triệu đồng · phần lớn là chi phí ghi nhận sai chỗ (lẽ ra vào gói D&C), không hẳn thất thoát</div>${c3}</div>
+      <div class="panel"><h3>Top 10 mặt hàng tiêu hao ngoài gói – kỳ chọn</h3><div class="sub">Triệu đồng · 3 mặt hàng đầu chiếm ${s.th ? Math.round(t3 / s.th * 100) : 0}% tổng tiêu hao ngoài gói (${xNf1.format(s.th / 1e6)} triệu đồng)</div>${c4}</div></div>
+    <div class="sec">2 · Hiệu quả vận hành máy</div>
+    <div class="grid2"><div class="panel"><h3>Hiệu suất sử dụng hóa chất</h3><div class="sub">Test ra kết quả cho người bệnh / (test người bệnh + test QC/calib + chạy lại + hỏng) · nét đứt = ngưỡng</div>${c5}</div>
+      <div class="panel"><h3>Chi phí QC/calib + rửa máy trên mỗi test – kỳ chọn</h3><div class="sub">Chi phí cố định chia cho sản lượng máy: máy sản lượng thấp chịu chi phí/test cao</div>${c6}</div></div>
+    <div class="sec">3 · Bảng chỉ số chính</div>
+    <div class="panel" style="overflow:auto"><table class="tbl">${ktable}</table><div class="text-xs text-slate-500 mt-2">Cột "Kỳ chọn" tính trên tổng các tháng được chọn (tổng chi phí ÷ tổng sản lượng), không phải trung bình cộng. Ngưỡng theo dashboard gốc của Khoa XN – Khoa Dược.</div></div>
+    <div class="sec">4 · Nhận định kỳ chọn</div>
+    <div class="panel">${ins.map(([t, c, x]) => `<div class="ins"><div class="tag" style="background:${c}">${t}</div><div class="text-sm">${x}</div></div>`).join('')}</div>`;
+}
+// ---------- Dữ liệu giao dịch ----------
+const XTH_SHOW = [['thang', 'Tháng'], ['ngay', 'Ngày'], ['loai_gd', 'Loại giao dịch'], ['nhom_may', 'Nhóm máy'], ['id_dc', 'ID D&C'], ['ten_dc', 'Tên D&C'], ['so_luong', 'Số lượng'], ['don_vi', 'Đơn vị'], ['don_gia', 'Đơn giá'], ['thanh_tien', 'Thành tiền'], ['nhom_nguyen_nhan', 'Nhóm nguyên nhân'], ['nhom_quan_tri', 'Nhóm quản trị'], ['kiem_soat', 'Kiểm soát'], ['giai_trinh', 'Giải trình (gốc)'], ['ben_nhan', 'Bên nhận'], ['nguoi_tao', 'Người tạo'], ['so_dong_goc', 'Số dòng gốc'], ['so_bn', 'Số BN'], ['co_gia', 'Cờ giá']];
+const XTH_FIL = [['loai_gd', 'Loại giao dịch'], ['nhom_may', 'Nhóm máy / nhóm hàng'], ['nhom_quan_tri', 'Nhóm quản trị'], ['nhom_nguyen_nhan', 'Nguyên nhân'], ['kiem_soat', 'Kiểm soát']];
+function xthFiltered() {
+  const d = xthS(), q = xStrip(d.q.trim()).split(/\s+/).filter(Boolean);
+  let out = d.rows.filter((r) => d.sel.includes(r.thang) && XTH_FIL.every(([c]) => !d.f[c] || r[c] === d.f[c]) && (!q.length || (() => { const s = xStrip([r.ten_dc, r.id_dc, r.nguoi_tao, r.giai_trinh, r.nhom_may, r.nhom_nguyen_nhan, r.loai_gd, r.so_lo].join(' ')); return q.every((t) => s.includes(t)); })()));
+  if (d.sortCol) {
+    const c = d.sortCol, num = XTH_NUM.has(c);
+    const key = (r) => (c === 'ngay' ? String(r.ngay || '').replace(/(\d+)\/(\d+)\/(\d+) ?(.*)/, '$3$2$1$4') : r[c]);
+    out = [...out].sort((a, b) => (num ? ((+a[c] || 0) - (+b[c] || 0)) : String(key(a) || '').localeCompare(String(key(b) || ''), 'vi')) * d.sortDir);
+  }
+  return out;
+}
+function xthMasterHTML() {
+  const d = xthS(), PS = 150, cur = xthFiltered();
+  const XD = new Set(['Xuất gói D&C (theo BN)', 'Xuất tiêu hao khoa phòng', 'Xuất hủy hư hỏng']);
+  const sum = cur.reduce((a, r) => a + (XD.has(r.loai_gd) ? (+r.thanh_tien || 0) : 0), 0);
+  const np = Math.max(1, Math.ceil(cur.length / PS)); d.page = Math.min(d.page, np - 1);
+  const opts = (c, lb) => { const vals = Array.from(new Set(d.rows.map((r) => r[c]).filter((v) => v != null && v !== ''))).sort((a, b) => String(a).localeCompare(String(b), 'vi')); return `<label class="text-xs text-slate-500">${lb}<br><select data-xth-f="${c}" class="border border-slate-300 rounded-md px-2 py-1 text-sm mt-1"><option value="">Tất cả</option>${vals.map((v) => `<option ${d.f[c] === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}</select></label>`; };
+  const head = `<thead><tr><th class="l">STT</th>${XTH_SHOW.map(([c, lb]) => `<th class="${XTH_NUM.has(c) ? '' : 'l'}" data-xth-sort="${c}">${lb}${d.sortCol === c ? (d.sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>`;
+  const rows = cur.slice(d.page * PS, (d.page + 1) * PS).map((r, i) => `<tr><td class="l">${d.page * PS + i + 1}</td>${XTH_SHOW.map(([c]) => {
+    const v = r[c] == null ? '' : r[c];
+    if (c === 'kiem_soat' && v) return `<td class="l"><span class="ltag ${v === 'Tránh được' ? 'r' : ''}">${escapeHtml(v)}</span></td>`;
+    if (c === 'loai_gd') return `<td class="l"><span class="ltag ${String(v).startsWith('Xuất tiêu hao') ? 'a' : String(v).startsWith('Xuất gói') ? '' : 's'}">${escapeHtml(v)}</span></td>`;
+    if (XTH_NUM.has(c)) return `<td>${v === '' ? '' : c === 'so_luong' ? xNf2.format(v).replace(/,00$/, '') : xNf0.format(v)}</td>`;
+    if (c === 'thang') return `<td class="l">${xthShort(v)}</td>`;
+    return `<td class="l ${c === 'ten_dc' || c === 'giai_trinh' ? 'wrap' : ''}">${escapeHtml(v)}</td>`;
+  }).join('')}</tr>`).join('');
+  return `<div class="panel">
+    <h3>Dữ liệu giao dịch xuất nhập hóa chất – vật tư xét nghiệm (kỳ chọn)</h3>
+    <div class="sub">${xNf0.format(d.rows.length)} dòng của ${d.months.length} tháng. Dòng "Xuất gói D&C" là tổng hợp theo tháng × mặt hàng. Không lưu mã người bệnh và cột ghi chú của file gốc.</div>
+    <div class="flex flex-wrap gap-3 items-end mb-2">${XTH_FIL.map(([c, lb]) => opts(c, lb)).join('')}<button data-xth-reset="1" class="text-sm text-brand-700 underline">Bỏ lọc</button></div>
+    <div class="flex flex-wrap gap-2 items-center mb-2">
+      <input id="xth-q" type="text" value="${escapeHtml(d.q)}" placeholder="Tìm mặt hàng, mã D&C, người tạo, giải trình… (không cần dấu)" class="border border-slate-300 rounded-md px-3 py-1.5 text-sm flex-1 min-w-[260px]" />
+      <span class="text-xs text-slate-500">${xNf0.format(cur.length)} dòng khớp · chi phí xuất dùng ${xNf1.format(sum / 1e6)} triệu đồng</span>
+      <button data-xth-export="view" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50">⬇ Tải Excel bảng đang lọc</button>
+    </div>
+    <div class="tscroll"><table class="tbl">${head}<tbody>${rows}</tbody></table></div>
+    <div class="flex gap-2 items-center justify-end mt-2 text-sm text-slate-600"><span>Hiển thị ${cur.length ? d.page * PS + 1 : 0}–${Math.min((d.page + 1) * PS, cur.length)} / ${xNf0.format(cur.length)}</span>
+      <button data-xth-page="-1" class="border border-slate-300 rounded px-2 py-0.5" ${d.page === 0 ? 'disabled' : ''}>‹ Trước</button><span>Trang ${d.page + 1}/${np}</span><button data-xth-page="1" class="border border-slate-300 rounded px-2 py-0.5" ${d.page >= np - 1 ? 'disabled' : ''}>Sau ›</button></div>
+  </div>`;
+}
+
+// ---------- Import ----------
+// Lấy khối "const DATA = {...}" trong file dashboard HTML
+function xthExtractData(text) {
+  const i = text.indexOf('const DATA = ');
+  if (i < 0) throw new Error('Không tìm thấy khối dữ liệu DATA trong file — hãy chọn đúng file Dashboard_TieuHao_XN_MSG-DKTK.html.');
+  let j = i + 'const DATA = '.length, depth = 0, inStr = false, esc = false, start = j;
+  for (; j < text.length; j++) {
+    const ch = text[j];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true; else if (ch === '{') depth++; else if (ch === '}') { depth--; if (depth === 0) { j++; break; } }
+  }
+  return JSON.parse(text.slice(start, j));
+}
+function xthParse(D) {
+  const C = {}; (D.cols || []).forEach((c, i) => { C[c] = i; });
+  const need = ['Tháng', 'Loại giao dịch', 'Tên D&C', 'Thành tiền'];
+  need.forEach((c) => { if (C[c] == null) throw new Error('Thiếu cột "' + c + '" trong dữ liệu.'); });
+  const months = (D.months || []).map((m, i) => {
+    const sl = {}; Object.entries(D.vol || {}).forEach(([k, arr]) => { sl[k] = (arr || [])[i] || 0; });
+    return { thang: m.k, nhan: m.l || null, so_xn: m.tests || 0, nguon_xn: m.tsrc || null, so_luot: m.bn || 0, nguon_luot: m.bsrc || null, so_ngay: m.days || null, san_luong: sl };
+  });
+  const rows = (D.rows || []).map((r) => {
+    const o = {};
+    XTH_COLS.forEach((c, i) => {
+      const col = XTH_DB[i], v = C[c] != null ? r[C[c]] : null;
+      o[col] = XTH_NUM.has(col) ? (v === '' || v == null || isNaN(+v) ? null : +v) : (v === '' || v == null ? null : String(v));
+    });
+    return o;   // Không lấy "Mã BN/BA" và "Ghi chú"
+  });
+  return { months, rows };
+}
+async function handleXthImport(ev) {
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const msgEl = document.getElementById('xth-import-msg');
+  const say = (ok, t) => { if (msgEl) msgEl.innerHTML = `<div class="${ok ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-red-50 text-red-700 border-red-200'} border rounded-md px-3 py-2 text-sm mb-3">${t}</div>`; };
+  try {
+    if (msgEl) msgEl.innerHTML = '<div class="text-sm text-slate-500 mb-3">⏳ Đang đọc file...</div>';
+    const p = xthParse(xthExtractData(await file.text()));
+    const ks = p.months.map((m) => m.thang);
+    if (!ks.length) { say(false, 'File không có tháng nào.'); return; }
+    if (!confirm(`Đọc được ${p.rows.length.toLocaleString('vi-VN')} dòng giao dịch của ${ks.length} tháng: ${ks.map(xthShort).join(', ')}.\n\nSố liệu cũ của các tháng này sẽ được thay bằng số liệu mới (các tháng khác giữ nguyên). Không lưu mã người bệnh và cột ghi chú.\nTiếp tục?`)) return;
+    if (msgEl) msgEl.innerHTML = '<div class="text-sm text-slate-500 mb-3">⏳ Đang ghi dữ liệu...</div>';
+    let r = await sb.from('bhyt_xn_th_gd').delete().in('thang', ks); if (r.error) throw r.error;
+    r = await sb.from('bhyt_xn_th_thang').delete().in('thang', ks); if (r.error) throw r.error;
+    r = await sb.from('bhyt_xn_th_thang').insert(p.months); if (r.error) throw r.error;
+    for (let i = 0; i < p.rows.length; i += 500) { const { error } = await sb.from('bhyt_xn_th_gd').insert(p.rows.slice(i, i + 500)); if (error) throw error; }
+    const d = xthS(); d.loaded = false; d.loading = false; d.sel = [ks[ks.length - 1]];
+    const [a, b] = await Promise.all([fetchAllRows('bhyt_xn_th_thang', ['thang']), fetchAllRows('bhyt_xn_th_gd', ['thang', 'id'])]);
+    d.months = (a || []).sort((x, y) => x.thang.localeCompare(y.thang)); d.rows = b || []; d.loaded = true; d._A = null;
+    renderTab();
+    const m2 = document.getElementById('xth-import-msg');
+    if (m2) m2.innerHTML = `<div class="bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-md px-3 py-2 text-sm mb-3">Đã import xong ${p.rows.length.toLocaleString('vi-VN')} dòng giao dịch, ${ks.length} tháng.</div>`;
+  } catch (err) {
+    say(false, 'Lỗi khi import: ' + escapeHtml((err && err.message) || String(err)) + ' — kiểm tra đã chạy file SQL tạo bảng chưa.');
+  } finally { ev.target.value = ''; }
+}
+function xthExportView() {
+  const d = xthS(), rows = xthFiltered();
+  const aoa = [XTH_SHOW.map(([, lb]) => lb)].concat(rows.map((r) => XTH_SHOW.map(([c]) => (c === 'thang' ? xthShort(r[c]) : r[c] == null ? null : r[c]))));
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = XTH_SHOW.map(([c]) => ({ wch: c === 'ten_dc' ? 42 : c === 'giai_trinh' ? 40 : 14 })); ws['!autofilter'] = { ref: ws['!ref'] };
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Giao_dich');
+  XLSX.writeFile(wb, `TieuHao_XN_${xthSelKeys().map((k) => k.slice(5)).join('-')}_${xthSelKeys()[0] ? xthSelKeys()[0].slice(0, 4) : ''}.xlsx`);
+}
+function attachXthEvents() {
+  const d = xthS();
+  document.querySelectorAll('[data-xth-m]').forEach((b) => { b.onclick = (e) => {
+    const k = b.dataset.xthM;
+    if (e.ctrlKey || e.metaKey || e.shiftKey || d.sel.length > 1 || !d.sel.includes(k)) { if (d.sel.includes(k)) { if (d.sel.length > 1) d.sel = d.sel.filter((x) => x !== k); } else d.sel = [...d.sel, k]; }
+    d.page = 0; renderTab();
+  }; });
+  document.querySelectorAll('[data-xth-q]').forEach((b) => { b.onclick = () => { d.sel = b.dataset.xthQ === 'all' ? d.months.map((m) => m.thang) : [d.months[d.months.length - 1].thang]; d.page = 0; renderTab(); }; });
+  document.querySelectorAll('[data-xth-view]').forEach((b) => { b.onclick = () => { d.view = b.dataset.xthView; renderTab(); }; });
+  document.querySelectorAll('[data-xth-f]').forEach((el) => { el.onchange = () => { d.f[el.dataset.xthF] = el.value; d.page = 0; renderTab(); }; });
+  document.querySelectorAll('[data-xth-reset]').forEach((b) => { b.onclick = () => { d.f = {}; d.q = ''; d.sortCol = null; d.page = 0; renderTab(); }; });
+  document.querySelectorAll('[data-xth-sort]').forEach((th) => { th.onclick = () => { const c = th.dataset.xthSort; if (d.sortCol === c) d.sortDir = -d.sortDir; else { d.sortCol = c; d.sortDir = XTH_NUM.has(c) ? -1 : 1; } d.page = 0; renderTab(); }; });
+  document.querySelectorAll('[data-xth-page]').forEach((b) => { b.onclick = () => { d.page += +b.dataset.xthPage; renderTab(); }; });
+  document.querySelectorAll('[data-xth-export]').forEach((b) => { b.onclick = xthExportView; });
+  const q = document.getElementById('xth-q');
+  if (q) {
+    q.oninput = (e) => { d.q = e.target.value; clearTimeout(d._qt); d._qt = setTimeout(() => { d.page = 0; renderTab(); }, 250); };
+    if (state._focusedBeforeRender === 'xth-q') { const v = q.value; q.focus(); q.value = ''; q.value = v; }
+  }
+  const ib = document.getElementById('btn-xth-import'); if (ib) ib.onclick = () => document.getElementById('xth-import-file').click();
+  const f = document.getElementById('xth-import-file'); if (f) f.addEventListener('change', handleXthImport);
+}
+
+function xnSubtabBar() {
+  const t = state.xnSubTab || 'ngoaikiem';
+  return `<div class="flex gap-1 border-b border-slate-200 mb-4">${[['ngoaikiem', 'Chi phí ngoại kiểm'], ['tieuhao', 'Tiêu hao hóa chất – vật tư XN']].map(([k, lb]) => `<button data-xn-sub="${k}" class="px-4 py-2 text-sm font-medium border-b-2 -mb-px ${t === k ? 'border-brand-900 text-brand-900' : 'border-transparent text-slate-500 hover:text-slate-700'}">${lb}</button>`).join('')}</div>`;
+}
 function ensureThuocLoaded() {
   if (state.thuocLoaded || state.thuocLoading) return;
   state.thuocLoading = true;
@@ -2943,7 +4216,7 @@ function thuocHTML() {
     <div class="flex text-sm rounded-md border border-slate-300 overflow-hidden mb-4 w-fit flex-wrap">
       ${thuocSubtabs().map((s) => `<button data-thuoc-subtab="${s.id}" class="px-4 py-2 font-medium ${state.thuocSubTab === s.id ? 'bg-brand-900 text-white' : 'bg-white text-slate-600'}">${s.label}</button>`).join('')}
     </div>
-    ${state.thuocSubTab === 'dls' && canSeeDls() ? dlsHTML() : state.thuocSubTab === 'ks' && canSeeDls() ? ksHTML() : thuocChongChiDinhHTML(canEdit)}
+    ${state.thuocSubTab === 'dls' && canSeeDls() ? dlsHTML() : state.thuocSubTab === 'ks' && canSeeDls() ? ksHTML() : state.thuocSubTab === 'kd' && canSeeDls() ? kdHTML() : thuocChongChiDinhHTML(canEdit)}
   `;
 }
 function thuocChongChiDinhHTML(canEdit) {
@@ -4507,6 +5780,15 @@ function guideHTML() {
 // EVENT WIRING
 // ---------------------------------------------------------------
 function attachTabEvents() {
+  document.querySelectorAll('[data-kiscope]').forEach((btn) => {
+    btn.onclick = () => {
+      const [k, v] = btn.dataset.kiscope.split(':');
+      if (k === 'group') setGlobalKiScope(v, undefined);
+      if (k === 'reset') setGlobalKiScope('ALL', 'ALL');
+    };
+  });
+  const kiYearEl = document.getElementById('kiscope-year');
+  if (kiYearEl) kiYearEl.onchange = (e) => setGlobalKiScope(undefined, e.target.value);
   if (state.tab === 'overview') {
     const catSearchEl = document.getElementById('overview-cat-search');
     if (catSearchEl) {
@@ -4563,7 +5845,29 @@ function attachTabEvents() {
         if (key === 'axis') state.heatmapAxis = val;
         if (key === 'metric') state.heatmapMetric = val;
         if (key === 'cause') state.heatmapCause = val;
+        if (key === 'kireset') { state.heatmapKiFrom = 'ALL'; state.heatmapKiTo = 'ALL'; }
         renderTab();
+      };
+    });
+    const hmFrom = document.getElementById('hm-ki-from');
+    if (hmFrom) hmFrom.onchange = (e) => { state.heatmapKiFrom = e.target.value; renderTab(); };
+    const hmTo = document.getElementById('hm-ki-to');
+    if (hmTo) hmTo.onchange = (e) => { state.heatmapKiTo = e.target.value; renderTab(); };
+    document.querySelectorAll('[data-hm-dl]').forEach((btn) => {
+      btn.onclick = () => {
+        const [what, fmt] = btn.dataset.hmDl.split(':');
+        try {
+          if (what === 'heatmap' && fmt === 'png') hmDownloadTablePng();
+          else if (what === 'heatmap' && fmt === 'xlsx') hmDownloadTableXlsx();
+          else if (what === 'search' && fmt === 'xlsx') hmDownloadSearchXlsx();
+          else {
+            const ref = { repeat: state.topRepeatChartRef, cost: state.topCostChartRef, search: state.searchResultChartRef }[what];
+            const title = { repeat: `Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — lặp lại nhiều quý nhất`,
+              cost: `Top 10 ${state.heatmapMode === 'department' ? 'Khoa' : 'Cá nhân'} — chi phí cao nhất`,
+              search: (state._hmSearchExport || {}).title || 'Kết quả tìm kiếm' }[what];
+            hmDownloadChartPng(ref, title, what);
+          }
+        } catch (err) { alert('Không tải được: ' + (err && err.message ? err.message : err)); }
       };
     });
     const hmSearchEl = document.getElementById('heatmap-search');
@@ -4581,6 +5885,7 @@ function attachTabEvents() {
     document.querySelectorAll('[data-thuoc-subtab]').forEach((b) => { b.onclick = () => { state.thuocSubTab = b.dataset.thuocSubtab; renderTab(); }; });
     if (state.thuocSubTab === 'dls') attachDlsEvents();
     if (state.thuocSubTab === 'ks') attachKsEvents();
+    if (state.thuocSubTab === 'kd') attachKdEvents();
     const thuocSearchEl = document.getElementById('thuoc-search');
     if (thuocSearchEl) {
       thuocSearchEl.addEventListener('input', (e) => { state.thuocSearch = e.target.value; renderTab(); });
@@ -4697,6 +6002,8 @@ function attachTabEvents() {
     document.querySelectorAll('[data-ref-save]').forEach((btn) => { btn.onclick = () => saveReferenceForm(btn.dataset.refSave); });
   }
   if (state.tab === 'ngoaikiem') {
+    document.querySelectorAll('[data-xn-sub]').forEach((b) => { b.onclick = () => { state.xnSubTab = b.dataset.xnSub; renderTab(); }; });
+    if (state.xnSubTab === 'tieuhao') attachXthEvents();
     document.querySelectorAll('[data-ngoaikiem-toggle]').forEach((btn) => { btn.onclick = () => { const id = btn.dataset.ngoaikiemToggle; if (state.ngoaiKiemExpanded.has(id)) state.ngoaiKiemExpanded.delete(id); else state.ngoaiKiemExpanded.add(id); renderTab(); }; });
     const nkSearchEl = document.getElementById('ngoaikiem-search');
     if (nkSearchEl) {
