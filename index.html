@@ -3223,7 +3223,7 @@ function attachKsEvents() {
 // Dữ liệu: bhyt_kd_chi_so  (sheet năm "2026", "2025 trừ BVL": chỉ số × tháng)
 //          bhyt_kd_chi_tiet (số liệu theo khoa/bác sĩ của từng tháng — KHÔNG lưu tên, mã, SĐT, địa chỉ, thẻ BHYT người bệnh)
 // ---------------------------------------------------------------
-const KD_SECS = [['overview', 'Tổng quan theo tháng'], ['bs', 'Theo khoa / bác sĩ'], ['bodon', 'Bỏ đơn'], ['dainay', 'Đơn > 30 ngày & đơn không chỉ định cận lâm sàng']];
+const KD_SECS = [['overview', 'Tổng quan theo tháng'], ['bs', 'Theo khoa / bác sĩ'], ['bodon', 'Bỏ đơn'], ['dainay', 'Đơn > 30 ngày & đơn không chỉ định cận lâm sàng'], ['gd', '📅 Theo khoa & giai đoạn']];
 function kdS() {
   if (!state.kd) state.kd = { loaded: false, loading: false, ci: [], ct: [], sec: 'overview', year: null, month: null, pick: null, loai: 'op', bsSort: 'ban' };
   return state.kd;
@@ -3330,8 +3330,8 @@ function kdHTML() {
   const ys = kdYears(), ms = kdMonths(d.year);
   const nav = KD_SECS.map(([k, lb]) => `<button data-kd-sec="${k}" style="padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid ${d.sec === k ? '#009247' : '#cbd5e1'};background:${d.sec === k ? '#009247' : '#fff'};color:${d.sec === k ? '#fff' : '#475569'};">${lb}</button>`).join('');
   const bar = `<div class="flex items-center gap-3 flex-wrap mb-3">
-      <label class="text-xs text-slate-500">Năm <select id="kd-year" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ys.length ? ys : [d.year]).map((y) => `<option value="${y}" ${y === d.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
-      <label class="text-xs text-slate-500">Tháng <select id="kd-month" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ms.length ? ms : [d.month]).map((m) => `<option value="${m}" ${m === d.month ? 'selected' : ''}>Tháng ${m}</option>`).join('')}</select></label>
+      ${d.sec === 'gd' ? '<span class="text-xs text-slate-500">Chọn khoa và giai đoạn ở khung lọc bên dưới</span>' : `<label class="text-xs text-slate-500">Năm <select id="kd-year" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ys.length ? ys : [d.year]).map((y) => `<option value="${y}" ${y === d.year ? 'selected' : ''}>${y}</option>`).join('')}</select></label>
+      <label class="text-xs text-slate-500">Tháng <select id="kd-month" class="border border-slate-300 rounded-md px-2 py-1 text-sm">${(ms.length ? ms : [d.month]).map((m) => `<option value="${m}" ${m === d.month ? 'selected' : ''}>Tháng ${m}</option>`).join('')}</select></label>`}
       ${canEdit ? `<span style="margin-left:auto;"><input type="file" id="kd-import-file" accept=".xlsx,.xls" class="hidden" /><button id="btn-kd-import" class="border border-slate-300 text-slate-700 rounded-md px-3 py-2 text-sm font-medium hover:bg-slate-50">Import file phân tích hiệu quả kê đơn (Excel)</button></span>` : ''}
     </div><div id="kd-import-msg"></div><div class="flex gap-2 flex-wrap mb-4">${nav}</div>`;
   let body;
@@ -3339,6 +3339,7 @@ function kdHTML() {
   else if (d.sec === 'overview') body = kdOverviewHTML();
   else if (d.sec === 'bs') body = kdBsHTML();
   else if (d.sec === 'bodon') body = kdBoDonHTML();
+  else if (d.sec === 'gd') body = kdGdHTML();
   else body = kdDaiNgayHTML();
   return bar + body;
 }
@@ -3485,6 +3486,161 @@ function kdMatrixHTML(y) {
 // ---------- Số liệu chi tiết của tháng ----------
 function kdCt(loai, y, m) { const d = kdS(); return d.ct.filter((r) => r.loai === loai && r.nam === (y || d.year) && r.thang === (m || d.month)); }
 function kdBsKey(name) { return String(name || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.,]/g, '').replace(/\b(bs|ths|ts|cki|ckii|bscki|bsckii|nội trú)\b/g, '').replace(/\s+/g, ' ').trim(); }
+// ---------- 5. Theo khoa & giai đoạn (lấy số liệu 1 khoa trong khoảng thời gian, dùng khi họp) ----------
+// Gộp cách viết khác nhau của cùng 1 khoa: hoa/thường, khoảng trắng, "Khoa YHCT" = "Khoa YHCT - PHCN"
+const kdKhoaKey = (k) => String(k || '').toLowerCase().normalize('NFC').replace(/\s+/g, '').replace(/-?phcn$/, '').trim();
+function kdPeriods() {
+  const d = kdS(); const set = new Set(d.ct.map((r) => r.nam * 100 + r.thang));
+  return Array.from(set).sort((a, b) => a - b);
+}
+const kdPLabel = (p) => 'T' + (p % 100) + '/' + Math.floor(p / 100);
+function kdGdDefaults() {
+  const d = kdS(), ps = kdPeriods();
+  if (!ps.length) return ps;
+  if (!d.gdTo || !ps.includes(d.gdTo)) d.gdTo = ps[ps.length - 1];
+  if (!d.gdFrom || !ps.includes(d.gdFrom)) { const y = Math.floor(d.gdTo / 100); d.gdFrom = ps.find((p) => Math.floor(p / 100) === y) || ps[0]; }
+  if (d.gdFrom > d.gdTo) { const t = d.gdFrom; d.gdFrom = d.gdTo; d.gdTo = t; }
+  if (d.gdKhoa == null) d.gdKhoa = '';
+  return ps;
+}
+// Danh sách khoa (gộp các cách viết khác nhau: "Khoa Cấp cứu" / "Khoa Cấp Cứu", "YHCT-PHCN" / "YHCT - PHCN")
+function kdKhoaList() {
+  const d = kdS(), cnt = new Map();
+  d.ct.forEach((r) => { if (!r.khoa || !/^(op_bs|ip_bs|ip_khoa|khong_cls|dai_ngay)$/.test(r.loai)) return; const k = kdKhoaKey(r.khoa); const m = cnt.get(k) || new Map(); m.set(r.khoa, (m.get(r.khoa) || 0) + 1); cnt.set(k, m); });
+  return Array.from(cnt.entries()).map(([k, m]) => ({ key: k, name: Array.from(m.keys()).sort((a, b) => b.length - a.length)[0] })).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+}
+// Tính số liệu theo tháng cho 1 khoa (khoaKey = '' là toàn viện)
+function kdGdCalc(khoaKey, ps) {
+  const d = kdS(), all = !khoaKey;
+  const inK = (khoa) => all || kdKhoaKey(khoa) === khoaKey;
+  const bsKhoa = new Map(); d.ct.filter((r) => r.loai === 'op_bs' || r.loai === 'ip_bs').forEach((r) => { if (r.khoa) bsKhoa.set(kdBsKey(r.bac_si), r.khoa); });
+  const g = (r, k) => +((r.du_lieu || {})[k] || 0);
+  const months = ps.map((p) => {
+    const y = Math.floor(p / 100), m = p % 100, ct = d.ct.filter((r) => r.nam === y && r.thang === m);
+    const of = (l) => ct.filter((r) => r.loai === l);
+    const o = { p, ke: 0, tp: 0, ban: 0, mua: 0, ln: 0, ipBa: 0, ipBan: 0, ipLn: 0, noiTru: null, keRv: null, boDon: 0, boTien: 0, dn: 0, dnCls: 0, kc: 0, kcTk: 0, hasOp: false, hasIp: false };
+    const opT = of('op_tong')[0], ipT = of('ip_tong')[0], kcT = of('khong_cls_tong')[0];
+    const op = of('op_bs').filter((r) => inK(r.khoa)); o.hasOp = of('op_bs').length > 0;
+    if (all && opT) { const f = opT.du_lieu; o.ke = +f.ke_don || 0; o.tp = +f.thu_phi || 0; o.ban = +f.ban || 0; o.mua = +f.mua || 0; o.ln = +f.ln || 0; }
+    else op.forEach((r) => { o.ke += g(r, 'ke_don'); o.tp += g(r, 'thu_phi'); o.ban += g(r, 'ban'); o.mua += g(r, 'mua'); o.ln += g(r, 'ln'); });
+    const ip = of('ip_bs').filter((r) => inK(r.khoa)); o.hasIp = of('ip_bs').length > 0;
+    if (all && ipT) { const f = ipT.du_lieu; o.ipBa = +f.so_ba || 0; o.ipBan = +f.ban || 0; o.ipLn = +f.ln || 0; }
+    else ip.forEach((r) => { o.ipBa += g(r, 'so_ba'); o.ipBan += g(r, 'ban'); o.ipLn += g(r, 'ln'); });
+    const ik = of('ip_khoa').filter((r) => inK(r.khoa));
+    if (ik.some((r) => r.du_lieu && r.du_lieu.noi_tru != null)) o.noiTru = ik.reduce((s, r) => s + g(r, 'noi_tru'), 0);
+    if (ik.some((r) => r.du_lieu && r.du_lieu.ke_don_rv != null)) o.keRv = ik.reduce((s, r) => s + g(r, 'ke_don_rv'), 0);
+    const bd = of('bo_don').filter((r) => all || kdKhoaKey(r.khoa || bsKhoa.get(kdBsKey(r.bac_si))) === khoaKey);
+    o.boDon = new Set(bd.map((r) => r.du_lieu.ma_don)).size; o.boTien = bd.reduce((s, r) => s + (+r.du_lieu.tien_khong || 0), 0);
+    const dn = of('dai_ngay').filter((r) => all || kdKhoaKey(r.khoa || bsKhoa.get(kdBsKey(r.bac_si))) === khoaKey);
+    o.dn = dn.length; o.dnCls = dn.filter((r) => /^chỉ định/i.test(r.du_lieu.cls || '')).length;
+    if (all && kcT) { o.kc = +kcT.du_lieu.so_ba || 0; o.kcTk = +kcT.du_lieu.tai_kham || 0; }
+    else of('khong_cls').filter((r) => inK(r.khoa)).forEach((r) => { o.kc += g(r, 'so_ba'); o.kcTk += g(r, 'tai_kham'); });
+    return o;
+  });
+  const tot = { p: 'tong', hasOp: months.some((x) => x.hasOp), hasIp: months.some((x) => x.hasIp) };
+  ['ke', 'tp', 'ban', 'mua', 'ln', 'ipBa', 'ipBan', 'ipLn', 'boDon', 'boTien', 'dn', 'dnCls', 'kc', 'kcTk'].forEach((k) => { tot[k] = months.reduce((s, x) => s + x[k], 0); });
+  tot.noiTru = months.some((x) => x.noiTru != null) ? months.reduce((s, x) => s + (x.noiTru || 0), 0) : null;
+  tot.keRv = months.some((x) => x.keRv != null) ? months.reduce((s, x) => s + (x.keRv || 0), 0) : null;
+  // Theo bác sĩ (cộng dồn giai đoạn)
+  const bsMap = new Map();
+  const pset = new Set(ps);
+  const get = (r) => { const k = kdBsKey(r.bac_si) || '(chưa rõ)'; if (!bsMap.has(k)) bsMap.set(k, { bs: r.bac_si || '(chưa rõ)', khoa: r.khoa || bsKhoa.get(kdBsKey(r.bac_si)) || '', ke: 0, tp: 0, ban: 0, ln: 0, ipBa: 0, ipBan: 0, kc: 0, dn: 0, boDon: new Set(), boTien: 0 }); return bsMap.get(k); };
+  d.ct.forEach((r) => {
+    if (!pset.has(r.nam * 100 + r.thang) || !r.bac_si) return;
+    const kh = r.khoa || bsKhoa.get(kdBsKey(r.bac_si));
+    if (!all && kdKhoaKey(kh) !== khoaKey) return;
+    if (r.loai === 'op_bs') { const x = get(r); x.ke += g(r, 'ke_don'); x.tp += g(r, 'thu_phi'); x.ban += g(r, 'ban'); x.ln += g(r, 'ln'); }
+    else if (r.loai === 'ip_bs' && !/không ghi bác sĩ/.test(r.bac_si)) { const x = get(r); x.ipBa += g(r, 'so_ba'); x.ipBan += g(r, 'ban'); }
+    else if (r.loai === 'khong_cls') get(r).kc += g(r, 'so_ba');
+    else if (r.loai === 'dai_ngay') get(r).dn++;
+    else if (r.loai === 'bo_don') { const x = get(r); x.boDon.add(r.du_lieu.ma_don); x.boTien += +r.du_lieu.tien_khong || 0; }
+  });
+  const bs = Array.from(bsMap.values()).map((x) => ({ ...x, boDon: x.boDon.size })).sort((a, b) => b.ban - a.ban);
+  return { months, tot, bs };
+}
+const kdR = (a, b) => (b ? a / b : null);
+const kdPct = (a, b) => (b ? dlsNF.format(+(a / b * 100).toFixed(1)) + '%' : '—');
+function kdGdHTML() {
+  const d = kdS(), ps = kdGdDefaults();
+  if (!ps.length) return kdEmpty('Chưa có số liệu chi tiết theo khoa. Import file phân tích hiệu quả kê đơn hằng tháng trước.');
+  const khoas = kdKhoaList();
+  if (d.gdKhoa && !khoas.some((k) => k.key === d.gdKhoa)) d.gdKhoa = '';
+  const sel = ps.filter((p) => p >= d.gdFrom && p <= d.gdTo);
+  const kName = d.gdKhoa ? khoas.find((k) => k.key === d.gdKhoa).name : 'Toàn viện';
+  const per = sel.length === 1 ? kdPLabel(sel[0]) : kdPLabel(sel[0]) + ' – ' + kdPLabel(sel[sel.length - 1]);
+  const S = 'border border-slate-300 rounded-md px-2 py-1 text-sm';
+  const filt = `<div class="flex items-end gap-3 flex-wrap mb-3 bg-white border border-slate-200 rounded-lg p-3">
+      <label class="text-xs text-slate-500">Khoa / phòng<br><select id="kd-gd-khoa" class="${S} mt-1" style="min-width:200px;"><option value="">Toàn viện (tất cả khoa)</option>${khoas.map((k) => `<option value="${escapeHtml(k.key)}" ${k.key === d.gdKhoa ? 'selected' : ''}>${escapeHtml(k.name)}</option>`).join('')}</select></label>
+      <label class="text-xs text-slate-500">Từ tháng<br><select id="kd-gd-from" class="${S} mt-1">${ps.map((p) => `<option value="${p}" ${p === d.gdFrom ? 'selected' : ''}>${kdPLabel(p)}</option>`).join('')}</select></label>
+      <label class="text-xs text-slate-500">Đến tháng<br><select id="kd-gd-to" class="${S} mt-1">${ps.map((p) => `<option value="${p}" ${p === d.gdTo ? 'selected' : ''}>${kdPLabel(p)}</option>`).join('')}</select></label>
+      <span class="text-xs text-slate-500">Nhanh:</span>${[['last', 'Tháng gần nhất'], ['q', '3 tháng gần nhất'], ['y', 'Từ đầu năm']].map(([k, lb]) => `<button data-kd-gdq="${k}" class="text-xs border border-slate-300 rounded-md px-2 py-1 text-slate-600 hover:bg-slate-50">${lb}</button>`).join('')}
+      <button data-kd-gdxlsx="1" class="text-xs border border-brand-700 text-brand-700 rounded-md px-2 py-1 font-semibold hover:bg-emerald-50" style="margin-left:auto;">⬇ Tải Excel số liệu đang lọc</button>
+    </div>`;
+  const R = kdGdCalc(d.gdKhoa, sel), t = R.tot, M = R.months, nf = (v) => dlsNF.format(Math.round(v || 0));
+  const miss = ps.length ? sel.filter((p) => !M.find((x) => x.p === p).hasOp).map(kdPLabel) : [];
+  const head = `<div class="text-sm text-slate-600 mb-3"><b>${escapeHtml(kName)}</b> · giai đoạn <b>${per}</b> (có số liệu ${sel.length} tháng: ${sel.map(kdPLabel).join(', ')})${miss.length ? ` · <span style="color:#b45309;">Chưa có số liệu ngoại trú: ${miss.join(', ')}</span>` : ''}</div>`;
+  const kpi = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;">${[
+    dlsKpi('Ngoại trú – số lượt được kê đơn', nf(t.ke), `${nf(t.tp)} lượt mua đơn thu phí`, 'neutral'),
+    dlsKpi('Ngoại trú – tỷ lệ mua đơn thu phí', kdPct(t.tp, t.ke), 'lượt mua thu phí / lượt được kê đơn', 'neutral'),
+    dlsKpi('Ngoại trú – doanh thu thu phí', kdMoney(t.ban), `Lợi nhuận ${kdMoney(t.ln)} · tỷ suất ${kdPct(t.ln, t.ban)}`, 'good'),
+    dlsKpi('Ngoại trú – billsize', kdMoney(kdR(t.ban, t.tp)), 'doanh thu / lượt mua thu phí', 'neutral'),
+    dlsKpi('Nội trú – người bệnh mua đơn ra viện', nf(t.ipBa), `Doanh thu ${kdMoney(t.ipBan)} · billsize ${kdMoney(kdR(t.ipBan, t.ipBa))}`, 'neutral'),
+    dlsKpi('Đơn không chỉ định cận lâm sàng', nf(t.kc), `${kdPct(t.kc, t.ke)} lượt được kê đơn · ${kdPct(t.kcTk, t.kc)} tái khám`, 'warn'),
+    dlsKpi('Đơn kê > 30 ngày', nf(t.dn), `${kdPct(t.dnCls, t.dn)} có chỉ định cận lâm sàng`, 'warn'),
+    dlsKpi('Bỏ đơn', nf(t.boDon) + ' đơn', `Tiền bỏ đơn ${kdMoney(t.boTien)}`, 'bad'),
+  ].join('')}</div>`;
+  const labels = M.map((x) => kdPLabel(x.p));
+  const ch1 = dlsChartBox({ type: 'bar', data: { labels, datasets: [
+    { label: 'Số lượt được kê đơn', data: M.map((x) => x.ke), backgroundColor: '#86d3a4', order: 2, datalabels: { display: true, anchor: 'end', align: 'end', color: '#334155', font: { size: 10 } } },
+    { label: 'Số lượt mua đơn thu phí', data: M.map((x) => x.tp), backgroundColor: '#009247', order: 2, datalabels: { display: true, anchor: 'end', align: 'end', color: '#007037', font: { size: 10 } } },
+    { type: 'line', label: 'Tỷ lệ mua đơn thu phí (%)', data: M.map((x) => (x.ke ? +(x.tp / x.ke * 100).toFixed(1) : null)), borderColor: '#f59e0b', backgroundColor: '#f59e0b', yAxisID: 'y1', order: 1, tension: 0.25, datalabels: { display: true, align: 'top', color: '#b45309', font: { size: 10, weight: 'bold' }, formatter: (v) => (v == null ? '' : v + '%') } },
+  ] }, options: dlsBase({ layout: { padding: { top: 24, right: 10 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom' } }, scales: { x: { title: { display: true, text: 'Tháng' } }, y: { beginAtZero: true, title: { display: true, text: 'lượt' } }, y1: { position: 'right', beginAtZero: true, max: 100, grid: { display: false }, title: { display: true, text: '%' } } } }) }, 280);
+  const ch2 = dlsChartBox({ type: 'bar', data: { labels, datasets: [
+    { label: 'Doanh thu ngoại trú (triệu đồng)', data: M.map((x) => +(x.ban / 1e6).toFixed(1)), backgroundColor: '#009247', datalabels: { display: true, anchor: 'end', align: 'end', color: '#007037', font: { size: 10 } } },
+    { label: 'Lợi nhuận ngoại trú (triệu đồng)', data: M.map((x) => +(x.ln / 1e6).toFixed(1)), backgroundColor: '#f59e0b', datalabels: { display: true, anchor: 'end', align: 'end', color: '#b45309', font: { size: 10 } } },
+    { label: 'Doanh thu nội trú – đơn ra viện (triệu đồng)', data: M.map((x) => +(x.ipBan / 1e6).toFixed(1)), backgroundColor: '#3b82f6', datalabels: { display: true, anchor: 'end', align: 'end', color: '#1d4ed8', font: { size: 10 } } },
+  ] }, options: dlsBase({ layout: { padding: { top: 24 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom' } }, scales: { x: { title: { display: true, text: 'Tháng' } }, y: { beginAtZero: true, title: { display: true, text: 'triệu đồng' } } } }) }, 280);
+  const ch3 = dlsChartBox({ type: 'line', data: { labels, datasets: [
+    { label: 'Tỷ lệ đơn không chỉ định cận lâm sàng (%)', data: M.map((x) => (x.ke ? +(x.kc / x.ke * 100).toFixed(1) : null)), borderColor: '#8b5cf6', backgroundColor: '#8b5cf6', tension: 0.25, datalabels: { display: true, align: 'top', color: '#6d28d9', font: { size: 10, weight: 'bold' }, formatter: (v) => (v == null ? '' : v + '%') } },
+    { label: 'Tỷ lệ mua đơn thu phí (%)', data: M.map((x) => (x.ke ? +(x.tp / x.ke * 100).toFixed(1) : null)), borderColor: '#009247', backgroundColor: '#009247', borderDash: [4, 3], tension: 0.25 },
+  ] }, options: dlsBase({ layout: { padding: { top: 24, right: 12 } }, plugins: { datalabels: { display: false }, legend: { position: 'bottom' } }, scales: { x: { title: { display: true, text: 'Tháng' } }, y: { beginAtZero: true, title: { display: true, text: '%' } } } }) }, 260);
+  const row = (x, lb) => ({ _total: x.p === 'tong', cells: [lb, nf(x.ke), nf(x.tp), kdPct(x.tp, x.ke), nf(x.ban), nf(x.ln), kdPct(x.ln, x.ban), x.tp ? nf(x.ban / x.tp) : '—', nf(x.ipBa), nf(x.ipBan), x.noiTru != null ? nf(x.noiTru) : '—', nf(x.kc), kdPct(x.kc, x.ke), nf(x.dn), nf(x.boDon), nf(x.boTien)] });
+  const mHead = ['Tháng', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí', 'Doanh thu ngoại trú (đồng)', 'Lợi nhuận ngoại trú (đồng)', 'Tỷ suất lợi nhuận', 'Billsize ngoại trú (đồng)', 'Nội trú – số người bệnh mua đơn ra viện', 'Nội trú – doanh thu (đồng)', 'Số người bệnh điều trị nội trú', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ đơn không chỉ định cận lâm sàng', 'Đơn kê > 30 ngày', 'Số đơn bị bỏ', 'Tiền bỏ đơn (đồng)'];
+  const mTable = kdTable(mHead, [...M.map((x) => row(x, kdPLabel(x.p))), row(t, 'Cộng giai đoạn')], { left: 1 });
+  const bsHead = ['Bác sĩ', 'Khoa', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí', 'Doanh thu ngoại trú (đồng)', 'Lợi nhuận (đồng)', 'Billsize (đồng)', 'Nội trú – người bệnh mua đơn ra viện', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ không chỉ định cận lâm sàng', 'Đơn kê > 30 ngày', 'Số đơn bị bỏ', 'Tiền bỏ đơn (đồng)'];
+  const bsTable = kdTable(bsHead, R.bs.map((x) => ({ cells: [escapeHtml(x.bs), escapeHtml(x.khoa), nf(x.ke), nf(x.tp), kdPct(x.tp, x.ke), nf(x.ban), nf(x.ln), x.tp ? nf(x.ban / x.tp) : '—', nf(x.ipBa), nf(x.kc), kdPct(x.kc, x.ke), nf(x.dn), nf(x.boDon), nf(x.boTien)] })), { left: 2, maxH: 520 });
+  const note = d.gdKhoa ? 'Số liệu của khoa = cộng các bác sĩ thuộc khoa trong file. Bỏ đơn và đơn > 30 ngày gán khoa theo bác sĩ kê đơn.' : 'Toàn viện lấy dòng tổng (Grand Total) của file nếu có, nên có thể nhỏ hơn cộng các khoa (1 người bệnh khám nhiều khoa chỉ đếm 1 lần).';
+  return filt + head + dlsCard('Tổng hợp giai đoạn', kpi, note) +
+    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(460px,1fr));gap:12px;">${dlsCard('Lượt kê đơn và mua đơn thu phí theo tháng', ch1)}${dlsCard('Doanh thu và lợi nhuận theo tháng', ch2)}</div>` +
+    dlsCard('Tỷ lệ đơn không chỉ định cận lâm sàng và tỷ lệ mua đơn thu phí theo tháng', ch3) +
+    dlsCard(`Số liệu theo tháng – ${escapeHtml(kName)}`, mTable) +
+    dlsCard(`Theo bác sĩ – cộng dồn ${per}`, bsTable);
+}
+function kdGdExport() {
+  const d = kdS(), ps = kdGdDefaults(), sel = ps.filter((p) => p >= d.gdFrom && p <= d.gdTo);
+  const kh = kdKhoaList().find((k) => k.key === d.gdKhoa), kName = kh ? kh.name : 'Toàn viện';
+  const R = kdGdCalc(d.gdKhoa, sel), r1 = (v) => (v == null ? null : Math.round(v)), pc = (a, b) => (b ? +(a / b * 100).toFixed(1) : null);
+  const mRow = (x, lb) => [lb, r1(x.ke), r1(x.tp), pc(x.tp, x.ke), r1(x.ban), r1(x.mua), r1(x.ln), pc(x.ln, x.ban), x.tp ? r1(x.ban / x.tp) : null, r1(x.ipBa), r1(x.ipBan), r1(x.ipLn), x.noiTru != null ? r1(x.noiTru) : null, r1(x.kc), pc(x.kc, x.ke), r1(x.kcTk), r1(x.dn), r1(x.dnCls), r1(x.boDon), r1(x.boTien)];
+  const per = kdPLabel(sel[0]) + (sel.length > 1 ? ' – ' + kdPLabel(sel[sel.length - 1]) : '');
+  const a1 = [[`Phân tích hiệu quả kê đơn – ${kName} – giai đoạn ${per}`], [],
+    ['Tháng', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí (%)', 'Doanh thu ngoại trú (đồng)', 'Giá vốn ngoại trú (đồng)', 'Lợi nhuận ngoại trú (đồng)', 'Tỷ suất lợi nhuận (%)', 'Billsize ngoại trú (đồng)', 'Nội trú – số người bệnh mua đơn ra viện', 'Nội trú – doanh thu (đồng)', 'Nội trú – lợi nhuận (đồng)', 'Số người bệnh điều trị nội trú', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ đơn không chỉ định cận lâm sàng (%)', 'Trong đó người bệnh tái khám', 'Đơn kê > 30 ngày', 'Đơn > 30 ngày có chỉ định cận lâm sàng', 'Số đơn bị bỏ', 'Tiền bỏ đơn (đồng)'],
+    ...R.months.map((x) => mRow(x, kdPLabel(x.p))), mRow(R.tot, 'Cộng giai đoạn')];
+  const a2 = [['Bác sĩ', 'Khoa', 'Số lượt được kê đơn', 'Số lượt mua đơn thu phí', 'Tỷ lệ mua đơn thu phí (%)', 'Doanh thu ngoại trú (đồng)', 'Lợi nhuận ngoại trú (đồng)', 'Billsize (đồng)', 'Nội trú – người bệnh mua đơn ra viện', 'Nội trú – doanh thu (đồng)', 'Đơn không chỉ định cận lâm sàng', 'Tỷ lệ đơn không chỉ định cận lâm sàng (%)', 'Đơn kê > 30 ngày', 'Số đơn bị bỏ', 'Tiền bỏ đơn (đồng)'],
+    ...R.bs.map((x) => [x.bs, x.khoa, r1(x.ke), r1(x.tp), pc(x.tp, x.ke), r1(x.ban), r1(x.ln), x.tp ? r1(x.ban / x.tp) : null, r1(x.ipBa), r1(x.ipBan), r1(x.kc), pc(x.kc, x.ke), r1(x.dn), r1(x.boDon), r1(x.boTien)])];
+  const wb = XLSX.utils.book_new();
+  const w1 = XLSX.utils.aoa_to_sheet(a1); w1['!cols'] = a1[2].map((_, i) => ({ wch: i ? 16 : 16 })); XLSX.utils.book_append_sheet(wb, w1, 'Theo thang');
+  const w2 = XLSX.utils.aoa_to_sheet(a2); w2['!cols'] = a2[0].map((_, i) => ({ wch: i < 2 ? 30 : 16 })); w2['!autofilter'] = { ref: w2['!ref'] }; XLSX.utils.book_append_sheet(wb, w2, 'Theo bac si');
+  const safe = kName.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '_');
+  XLSX.writeFile(wb, `Hieu_qua_ke_don_${safe}_${sel.length === 1 ? kdPLabel(sel[0]).replace('/', '_') : kdPLabel(sel[0]).replace('/', '_') + '_den_' + kdPLabel(sel[sel.length - 1]).replace('/', '_')}.xlsx`);
+}
+function attachKdGdEvents() {
+  const d = kdS();
+  const k = document.getElementById('kd-gd-khoa'); if (k) k.onchange = (e) => { d.gdKhoa = e.target.value; renderTab(); };
+  const f = document.getElementById('kd-gd-from'); if (f) f.onchange = (e) => { d.gdFrom = +e.target.value; if (d.gdFrom > d.gdTo) d.gdTo = d.gdFrom; renderTab(); };
+  const t = document.getElementById('kd-gd-to'); if (t) t.onchange = (e) => { d.gdTo = +e.target.value; if (d.gdTo < d.gdFrom) d.gdFrom = d.gdTo; renderTab(); };
+  document.querySelectorAll('[data-kd-gdq]').forEach((b) => { b.onclick = () => { const ps = kdPeriods(), last = ps[ps.length - 1], q = b.dataset.kdGdq; d.gdTo = last; d.gdFrom = q === 'last' ? last : q === 'q' ? ps[Math.max(0, ps.length - 3)] : (ps.find((p) => Math.floor(p / 100) === Math.floor(last / 100)) || ps[0]); renderTab(); }; });
+  document.querySelectorAll('[data-kd-gdxlsx]').forEach((b) => { b.onclick = kdGdExport; });
+}
 function kdTable(head, rows, opts) {
   opts = opts || {};
   const th = 'padding:6px 8px;font-weight:600;color:#64748b;border-bottom:1px solid #e2e8f0;white-space:nowrap;';
@@ -3890,6 +4046,7 @@ function kdExportKhongCls() {
 function attachKdEvents() {
   const d = kdS();
   document.querySelectorAll('[data-kd-kcxlsx]').forEach((b) => { b.onclick = kdExportKhongCls; });
+  attachKdGdEvents();
   document.querySelectorAll('[data-kd-sec]').forEach((b) => { b.onclick = () => { d.sec = b.dataset.kdSec; renderTab(); }; });
   document.querySelectorAll('[data-kd-loai]').forEach((b) => { b.onclick = () => { d.loai = b.dataset.kdLoai; d.bsSort = 'ban'; renderTab(); }; });
   document.querySelectorAll('[data-kd-sort]').forEach((b) => { b.onclick = () => { d.bsSort = b.dataset.kdSort; renderTab(); }; });
